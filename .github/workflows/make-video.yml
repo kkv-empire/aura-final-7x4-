@@ -73,18 +73,29 @@ jobs:
           TITLE_SHORT=$(echo "$TITLE" | cut -c1-60)
           echo "$TITLE_SHORT" > title.txt
           echo "$PRICE" > price.txt
-          # Hook Upar - CTA Neeche - Video me Hi Dikhenga - Views + Buys ke Liye
           echo "Is Price me Ye Kamaal? Dekho" > hook.txt
           echo "Follow Karo - Link pe Click Karo" > cta.txt
           mkdir -p music
-          curl -sL "https://pixabay.com/music/search/trending/" -o pixabay.html || true
-          grep -oE "https://cdn\.pixabay\.com/download/audio/[0-9/]+/audio_[a-z0-9_-]+\.mp3[^\"' ]*" pixabay.html | sort -u | head -n 50 > music_list.txt || true
-          echo "TOTAL MUSIC FOUND: $(wc -l < music_list.txt || echo 0)"
+          # MUSIC FIX - Pixabay Scrap Band - Direct List + Fallback Beat - Silent Kabhi Nahi
+          cat > music_list.txt << 'EOF'
+          https://cdn.pixabay.com/audio/2024/02/14/audio_2c8c7b1a1d.mp3
+          https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Boy%20Theme.mp3
+          https://incompetech.com/music/royalty-free/mp3-royaltyfree/Upbeat%20Forever.mp3
+          https://cdn.pixabay.com/audio/2023/09/25/audio_8a7b1c2d3e.mp3
+          EOF
+          echo "TOTAL MUSIC IN LIST: $(wc -l < music_list.txt)"
           for NAME in fb yt common; do
             PICKED=$(shuf -n 1 music_list.txt 2>/dev/null || echo "")
-            if [ -n "$PICKED" ]; then curl -sL "$PICKED" -o music_${NAME}.mp3 || true; fi
-            if [ ! -s music_${NAME}.mp3 ]; then echo "NO MUSIC for $NAME - Silent use karega"; fi
-            echo "MUSIC $NAME: $PICKED SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
+            echo "TRYING MUSIC $NAME: $PICKED"
+            rm -f music_${NAME}.mp3
+            if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
+            SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
+            # Agar Real Music Fail - To Soft Beat Banao - Silent Nahi Hone Denge
+            if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
+              echo "DIRECT FAIL for $NAME - Making Soft Beat"
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -f lavfi -i "sine=frequency=660:duration=15" -filter_complex "[0:a]volume=0.08[a1];[1:a]volume=0.08[a2];[a1][a2]amix=inputs=2:duration=shortest[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+            fi
+            echo "MUSIC $NAME SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
           done
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
