@@ -65,7 +65,7 @@ jobs:
           fi
           ls -lh product.jpg || echo "NO IMAGE - Title wali Video banegi"
           file product.jpg || true
-      - name: Make CLEAR Premium Video - Platform Wise Music
+      - name: Make CLEAR Premium Video - Platform Wise Music + Hook + CTA
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
@@ -73,27 +73,27 @@ jobs:
           TITLE_SHORT=$(echo "$TITLE" | cut -c1-60)
           echo "$TITLE_SHORT" > title.txt
           echo "$PRICE" > price.txt
-          # Platform Wise Music - System khud Download karega - Top 50 Free me se
+          # Hook Upar - CTA Neeche - Video me Hi Dikhenga - Views + Buys ke Liye
+          echo "Is Price me Ye Kamaal? Dekho" > hook.txt
+          echo "Follow Karo - Link pe Click Karo" > cta.txt
           mkdir -p music
           curl -sL "https://pixabay.com/music/search/trending/" -o pixabay.html || true
           grep -oE "https://cdn\.pixabay\.com/download/audio/[0-9/]+/audio_[a-z0-9_-]+\.mp3[^\"' ]*" pixabay.html | sort -u | head -n 50 > music_list.txt || true
           echo "TOTAL MUSIC FOUND: $(wc -l < music_list.txt || echo 0)"
-          # 3 Alag Music Chunega - FB/IG, YT, Common
           for NAME in fb yt common; do
             PICKED=$(shuf -n 1 music_list.txt 2>/dev/null || echo "")
             if [ -n "$PICKED" ]; then curl -sL "$PICKED" -o music_${NAME}.mp3 || true; fi
             if [ ! -s music_${NAME}.mp3 ]; then echo "NO MUSIC for $NAME - Silent use karega"; fi
             echo "MUSIC $NAME: $PICKED SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
           done
-          # 3 Video Banao - Same Photo - Alag Music - 15% Volume - Copyright Safe
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
             if [ -s product.jpg ] && [ -s "$MUS" ]; then
-              ffmpeg -y -loop 1 -i product.jpg -i "$MUS" -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=180:color=black@0.65:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=38:fontcolor=white:x=(w-text_w)/2:y=30:line_spacing=8,drawbox=x=0:y=1740:w=1080:h=180:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1760,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW - Link in Bio':fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1830,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v];[1:a]volume=0.15,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
+              ffmpeg -y -loop 1 -i product.jpg -i "$MUS" -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20:line_spacing=8,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100:line_spacing=8,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v];[1:a]volume=0.15,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
             elif [ -s product.jpg ]; then
-              ffmpeg -y -loop 1 -i product.jpg -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=180:color=black@0.65:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=38:fontcolor=white:x=(w-text_w)/2:y=30:line_spacing=8,drawbox=x=0:y=1740:w=1080:h=180:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1760,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW - Link in Bio':fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1830,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
+              ffmpeg -y -loop 1 -i product.jpg -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20:line_spacing=8,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100:line_spacing=8,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
             else
-              ffmpeg -y -f lavfi -i color=c=0x111111:s=1080x1920:d=15 -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]drawbox=x=0:y=0:w=1080:h=180:color=black@0.65:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=38:fontcolor=white:x=(w-text_w)/2:y=30:line_spacing=8,drawbox=x=0:y=1740:w=1080:h=180:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1760,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW - Link in Bio':fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1830,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
+              ffmpeg -y -f lavfi -i color=c=0x111111:s=1080x1920:d=15 -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20:line_spacing=8,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100:line_spacing=8,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
             fi
           done
           ls -lh video_*.mp4
@@ -147,7 +147,6 @@ jobs:
               mm = re.search(r'"refresh_token"\s*:\s*"([^"]+)"', j)
               if mm: token = mm.group(1); break
           print("YT TOKEN:", "YES" if token else "NO")
-          # YT - YT Wala Music - video_yt.mp4
           yt_file = "video_yt.mp4" if os.path.exists("video_yt.mp4") else "video.mp4"
           if token:
             try:
@@ -168,7 +167,6 @@ jobs:
             gh_tok = os.environ.get('GH_TOKEN','')
             print("IG ID FOUND:", "YES" if ig_id else "NO", "FB ID FOUND:", "YES" if fb_id else "NO")
             pub_url = ""
-            # IG / FB - FB Wala Music - video.mp4 = video_fb.mp4
             if (ig_id or fb_id) and repo and gh_tok:
               tag = f"reel-{asin}-{int(time.time())}"
               G = "git" + "hub"
@@ -206,7 +204,6 @@ jobs:
                     print("IG REELS FAIL - FINISHED nahi hua")
                 else:
                   print("IG REELS FAIL - Container nahi bana:", str(cr)[:500])
-              # FB FIX - Reels ONLY - Session Wala Rasta - upload_url Nahi
               if fb_id and fb_token:
                 try:
                   fb_caption = "#ad | As an " + A + " Associate I earn from qualifying purchases.\n" + desc + "\nLink pe Click karo - Direct " + A + " khulega"
