@@ -3,6 +3,8 @@ on:
   workflow_dispatch:
     inputs:
       image_url: { description: "Image URL", required: true, type: string }
+      images: { description: "All Images", required: false, type: string }
+      features: { description: "Features", required: false, type: string }
       title: { description: "Title", required: true, type: string }
       asin: { description: "ASIN", required: true, type: string }
       niche: { description: "Niche", required: true, type: string }
@@ -23,18 +25,27 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
           pip install -q google-api-python-client google-auth-oauthlib google-auth-httplib2 requests
-      - name: Download Real Image - GH se - 4 Rasta
+      - name: Download Real Images - 4 Rasta + Multi Image
         run: |
           ASIN="${{ inputs.asin }}"
           IMG_URL="${{ inputs.image_url }}"
-          echo "ASIN=$ASIN IMG_URL=$IMG_URL"
-          rm -f product.jpg amz.html jina.txt
-          if echo "$IMG_URL" | grep -q "media-\|images/I/"; then
-            curl -sL -A "Mozilla/5.0" "$IMG_URL" -o product.jpg || true
-            echo "RASTA 1 SIZE: $(stat -c%s product.jpg 2>/dev/null || echo 0)"
-          fi
-          if [ ! -s product.jpg ] || [ $(stat -c%s product.jpg 2>/dev/null || echo 0) -lt 5000 ]; then
-            rm -f product.jpg
+          IMGS="${{ inputs.images }}"
+          echo "ASIN=$ASIN IMG_URL=$IMG_URL IMGS=$IMGS"
+          rm -f product.jpg product_1.jpg product_2.jpg product_3.jpg amz.html jina.txt
+          # RASTA 0 - Distributor se Aayi Images - Sabse Pehle
+          i=1
+          echo "$IMGS" | tr ',' '\n' > /tmp/list.txt
+          echo "$IMG_URL" >> /tmp/list.txt
+          for URL in $(cat /tmp/list.txt | head -n 4); do
+            if [ -n "$URL" ] && [ "$URL" != "null" ]; then
+              curl -sL -A "Mozilla/5.0" "$URL" -o product_$i.jpg || true
+              SZ=$(stat -c%s product_$i.jpg 2>/dev/null || echo 0)
+              if [ "$SZ" -lt 5000 ]; then rm -f product_$i.jpg; else i=$((i+1)); fi
+            fi
+          done
+          echo "RASTA 0 COUNT: $(ls product_*.jpg 2>/dev/null | wc -l)"
+          # RASTA 1 - Direct Amazon Page
+          if [ ! -s product_1.jpg ]; then
             curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" -H "Accept-Language: en-US,en;q=0.9" "https://www.amazon.in/dp/$ASIN" -o amz.html || true
             PYIMG=$(python3 -c "
           import re
@@ -45,38 +56,39 @@ jobs:
             print(m[0] if m else '')
           except: print('')
           " || true)
-            echo "RASTA 2 IMG=$PYIMG"
-            if [ -n "$PYIMG" ]; then curl -sL -A "Mozilla/5.0" "$PYIMG" -o product.jpg || true; fi
-            echo "RASTA 2 SIZE: $(stat -c%s product.jpg 2>/dev/null || echo 0)"
+            echo "RASTA 1 IMG=$PYIMG"
+            if [ -n "$PYIMG" ]; then curl -sL -A "Mozilla/5.0" "$PYIMG" -o product_1.jpg || true; fi
           fi
-          if [ ! -s product.jpg ] || [ $(stat -c%s product.jpg 2>/dev/null || echo 0) -lt 5000 ]; then
-            rm -f product.jpg
+          # RASTA 2 - Jina
+          if [ ! -s product_1.jpg ]; then
             curl -sL "https://r.jina.ai/https://www.amazon.in/dp/$ASIN" -o jina.txt || true
             JIMG=$(grep -oE "https://m\.media-amazon\.com/images/I/[A-Za-z0-9._%+-]+\.jpg" jina.txt | grep -v "_SL" | grep -v "_SX" | head -n 1 || true)
-            echo "RASTA 3 IMG=$JIMG"
-            if [ -n "$JIMG" ]; then curl -sL -A "Mozilla/5.0" "$JIMG" -o product.jpg || true; fi
-            echo "RASTA 3 SIZE: $(stat -c%s product.jpg 2>/dev/null || echo 0)"
+            echo "RASTA 2 IMG=$JIMG"
+            if [ -n "$JIMG" ]; then curl -sL -A "Mozilla/5.0" "$JIMG" -o product_1.jpg || true; fi
           fi
-          if [ ! -s product.jpg ] || [ $(stat -c%s product.jpg 2>/dev/null || echo 0) -lt 5000 ]; then
-            rm -f product.jpg
+          # RASTA 3 - Microlink OG
+          if [ ! -s product_1.jpg ]; then
             OG=$(curl -sL "https://api.microlink.io/?url=https://www.amazon.in/dp/$ASIN&meta=false&embed=image.url" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('data',{}).get('image',{}).get('url',''))" || true)
-            echo "RASTA 4 IMG=$OG"
-            if [ -n "$OG" ]; then curl -sL -A "Mozilla/5.0" "$OG" -o product.jpg || true; fi
+            echo "RASTA 3 IMG=$OG"
+            if [ -n "$OG" ]; then curl -sL -A "Mozilla/5.0" "$OG" -o product_1.jpg || true; fi
           fi
-          ls -lh product.jpg || echo "NO IMAGE - Title wali Video banegi"
+          cp product_1.jpg product.jpg 2>/dev/null || true
+          ls -lh product_*.jpg || echo "NO IMAGE - Title wali Video banegi"
           file product.jpg || true
-      - name: Make CLEAR Premium Video - Platform Wise Music + Hook + CTA
+      - name: Make CLEAR Premium Video - Multi Image + Details + Blue Shop Now + Music
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
+          FEATURES: ${{ inputs.features }}
         run: |
           TITLE_SHORT=$(echo "$TITLE" | cut -c1-60)
           echo "$TITLE_SHORT" > title.txt
           echo "$PRICE" > price.txt
           echo "Is Price me Ye Kamaal? Dekho" > hook.txt
           echo "Follow Karo - Link pe Click Karo" > cta.txt
+          echo "$FEATURES" | tr '|' '\n' | head -n 3 > features.txt
+          cat features.txt
           mkdir -p music
-          # MUSIC FINAL - Sirf Incompetech - Pixabay Hata Diya - Real Music Har Baar
           cat > music_list.txt << 'EOF'
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Upbeat%20Forever.mp3
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Boy%20Theme.mp3
@@ -95,20 +107,26 @@ jobs:
             fi
             echo "MUSIC $NAME SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
           done
+          IMG1="product_1.jpg"
+          IMG2="product_2.jpg"
+          IMG3="product_3.jpg"
+          [ ! -s "$IMG2" ] && IMG2="$IMG1"
+          [ ! -s "$IMG3" ] && IMG3="$IMG1"
+          [ ! -s "$IMG1" ] && IMG1="product.jpg"
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
-            if [ -s product.jpg ] && [ -s "$MUS" ]; then
-              ffmpeg -y -loop 1 -i product.jpg -i "$MUS" -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20:line_spacing=8,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100:line_spacing=8,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v];[1:a]volume=0.15,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
-            elif [ -s product.jpg ]; then
-              ffmpeg -y -loop 1 -i product.jpg -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20:line_spacing=8,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100:line_spacing=8,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
+            if [ -s "$IMG1" ] && [ -s "$MUS" ]; then
+              ffmpeg -y -loop 1 -t 5 -i "$IMG1" -loop 1 -t 5 -i "$IMG2" -loop 1 -t 5 -i "$IMG3" -i "$MUS" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=34:fontcolor=white:x=(w-text_w)/2:y=100[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=0:w=1080:h=180:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='PRODUCT DETAILS':fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=30,drawbox=x=60:y=900:w=960:h=220:color=black@0.70:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile=features.txt:fontsize=28:fontcolor=white:x=90:y=920:line_spacing=12[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=60:y=1650:w=960:h=120:color=0x2E86FF@1:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=1685,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1540,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Link in Bio / Caption me':fontsize=28:fontcolor=white:x=(w-text_w)/2:y=1800[v2];[v0][v1][v2]concat=n=3:v=1:a=0,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v];[3:a]volume=0.15,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
+            elif [ -s "$IMG1" ]; then
+              ffmpeg -y -loop 1 -i "$IMG1" -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
             else
-              ffmpeg -y -f lavfi -i color=c=0x111111:s=1080x1920:d=15 -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20:line_spacing=8,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100:line_spacing=8,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 18 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
+              ffmpeg -y -f lavfi -i color=c=0x111111:s=1080x1920:d=15 -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
             fi
           done
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
           ls -lh video.mp4
-      - name: Upload YT Shorts + Insta Reels + FB Reels - FINAL - Release Link
+      - name: Upload YT Shorts + Insta Reels + FB Reels - FINAL - Release Link + YT Comment Auto
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
@@ -142,6 +160,8 @@ jobs:
           desc = os.environ.get('VIDEO_DESC','')
           title = os.environ.get('VIDEO_TITLE','')[:100]
           A = "Am" + "azon"
+          m = re.search(r'https?://\S+', desc)
+          buy_link = m.group(0) if m else ""
           token = ""
           if os.environ.get('YT_REFRESH_TOKEN'): token = os.environ['YT_REFRESH_TOKEN'].strip()
           if not token:
@@ -165,6 +185,12 @@ jobs:
               req = yt.videos().insert(part='snippet,status', body={'snippet':{'title':title,'description':yt_desc,'categoryId':'27'},'status':{'privacyStatus':'public','madeForKids':False}}, media_body=MediaFileUpload(yt_file, chunksize=-1, resumable=True))
               res = req.execute()
               print("YT SHORTS OK", res['id'], "FILE:", yt_file)
+              try:
+                c = yt.commentThreads().insert(part='snippet', body={'snippet':{'videoId':res['id'],'topLevelComment':{'snippet':{'textOriginal':'👉 Buy Karne ke Liye Yahan Click Karo:\n' + buy_link + '\n✅ Follow Karo - Roz Naya Product'}}}}).execute()
+                print("YT COMMENT OK", c['id'])
+                print("YT COMMENT - Pin ke Liye YT App me Comment ko Hold karke Pin Dabao - API se Pin Nahi Hota")
+              except Exception as e:
+                print("YT COMMENT FAIL", str(e)[:300])
             except Exception as e:
               print("YT UPLOAD FAIL", str(e)[:500])
           try:
