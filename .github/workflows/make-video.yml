@@ -23,7 +23,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Install ffmpeg + Python Lib
         run: |
-          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core > /dev/null
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng > /dev/null
           pip install -q google-api-python-client google-auth-oauthlib google-auth-httplib2 requests gTTS
       - name: Download Real Images - 4 Rasta + Multi Image
         run: |
@@ -71,7 +71,7 @@ jobs:
           cp product_1.jpg product.jpg 2>/dev/null || true
           ls -lh product_*.jpg || echo "NO IMAGE - Title wali Video banegi"
           file product.jpg || true
-      - name: Make Voice + Music + CLEAR Premium Video - Details Clip + Voiceover
+      - name: Make Voice + Music + CLEAR Premium Video - Details Bolega + Music Bajega
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
@@ -96,32 +96,66 @@ jobs:
             if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
             SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
             if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
-              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -f lavfi -i "sine=frequency=660:duration=15" -filter_complex "[0:a]volume=0.08[a1];[1:a]volume=0.08[a2];[a1][a2]amix=inputs=2:duration=shortest[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -f lavfi -i "sine=frequency=660:duration=15" -filter_complex "[0:a]volume=0.15[a1];[1:a]volume=0.15[a2];[a1][a2]amix=inputs=2:duration=shortest[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
             fi
             echo "MUSIC $NAME SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
           done
           python3 - << 'PYVOICE'
-          import os, re
+          import os, re, subprocess
+          title = os.environ.get('TITLE','').strip()[:90]
+          price = os.environ.get('PRICE','').strip()
+          feats_raw = os.environ.get('FEATURES','').strip()
+          pm = re.search(r'([\d,]+)', price)
+          price_num = pm.group(1) if pm else ""
+          feats = [f.strip()[:70] for f in feats_raw.split('|') if f.strip()]
+          feat_text = ". ".join(feats[:2])
+          print("TITLE:", title)
+          print("PRICE_NUM:", price_num)
+          print("FEATS:", feats)
+          script_hi = f"Dekho ye kamaal product. {title}. "
+          script_en = f"Check this amazing product. {title}. "
+          if price_num:
+            script_hi += f"Price sirf {price_num} rupaye. "
+            script_en += f"Price only {price_num} rupees. "
+          if feat_text:
+            script_hi += f"{feat_text}. "
+            script_en += f"{feat_text}. "
+          script_hi += "Link bio me hai. Follow karo."
+          script_en += "Link is in bio. Follow now."
+          print("SCRIPT_HI:", script_hi)
+          print("SCRIPT_EN:", script_en)
+          made = False
           try:
             from gtts import gTTS
-            title = os.environ.get('TITLE','').strip()[:80]
-            price = os.environ.get('PRICE','').strip()
-            feats = os.environ.get('FEATURES','').strip()
-            pm = re.search(r'([\d,]+)', price)
-            price_num = pm.group(1) if pm else ""
-            feat1 = feats.split('|')[0].strip()[:80] if feats else ""
-            script = f"Dekho ye kamaal product. {title}. "
-            if price_num:
-              script += f"Price sirf {price_num} rupaye. "
-            if feat1:
-              script += f"{feat1}. "
-            script += "Link bio me hai. Follow karo."
-            print("VOICE SCRIPT:", script)
-            gTTS(script, lang='hi', slow=False).save('voice.mp3')
-            print("VOICE SIZE:", os.path.getsize('voice.mp3'))
+            gTTS(script_hi, lang='hi', slow=False).save('voice.mp3')
+            if os.path.getsize('voice.mp3') > 5000:
+              print("VOICE OK - Hindi gTTS")
+              made = True
           except Exception as e:
-            print("VOICE FAIL:", str(e)[:300])
+            print("VOICE Hindi FAIL:", str(e)[:200])
+          if not made:
+            try:
+              from gtts import gTTS
+              gTTS(script_en, lang='en', slow=False).save('voice.mp3')
+              if os.path.getsize('voice.mp3') > 5000:
+                print("VOICE OK - English gTTS")
+                made = True
+            except Exception as e:
+              print("VOICE English FAIL:", str(e)[:200])
+          if not made:
+            try:
+              subprocess.run(["espeak-ng", "-v", "en", "-s", "150", "-w", "voice.wav", script_en], timeout=20)
+              subprocess.run(["ffmpeg","-y","-i","voice.wav","-c:a","libmp3lame","voice.mp3"], timeout=20)
+              if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 5000:
+                print("VOICE OK - espeak")
+                made = True
+            except Exception as e:
+              print("VOICE espeak FAIL:", str(e)[:200])
+          if not made:
+            print("VOICE ALL FAIL - Sirf Music Bajega")
             open('voice.mp3','wb').write(b'')
+          else:
+            print("VOICE FINAL SIZE:", os.path.getsize('voice.mp3'))
           PYVOICE
           ls -lh voice.mp3 || echo "NO VOICE"
           IMG1="product_1.jpg"
@@ -133,11 +167,15 @@ jobs:
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
             if [ -s voice.mp3 ] && [ $(stat -c%s voice.mp3) -gt 5000 ]; then
-              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.07[m];[1:a]volume=1.0,atempo=1.15[v];[m][v]amix=inputs=2:duration=longest,atrim=0:15[aout]" -map "[aout]" -c:a aac -b:a 128k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.18,atrim=0:15[m];[1:a]volume=1.0,atrim=0:15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0[aout]" -map "[aout]" -c:a aac -b:a 128k final_${NAME}.mp3 2>&1 | tail -n 3
             else
-              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.15[aout]" -map "[aout]" -c:a aac -b:a 128k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.35[aout]" -map "[aout]" -c:a aac -b:a 128k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             fi
             echo "FINAL AUDIO $NAME SIZE: $(stat -c%s final_${NAME}.mp3 2>/dev/null || echo 0)"
+            if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then
+              echo "FINAL AUDIO FAIL - Music Copy Kar Raha Hu - $NAME"
+              cp "$MUS" final_${NAME}.mp3
+            fi
             if [ -s "$IMG1" ] && [ -s "final_${NAME}.mp3" ]; then
               ffmpeg -y -loop 1 -t 5 -i "$IMG1" -loop 1 -t 5 -i "$IMG2" -loop 1 -t 5 -i "$IMG3" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=34:fontcolor=white:x=(w-text_w)/2:y=100[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=0:w=1080:h=180:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='PRODUCT DETAILS':fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=30,drawbox=x=60:y=900:w=960:h=220:color=black@0.70:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile=features.txt:fontsize=28:fontcolor=white:x=90:y=920:line_spacing=12[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=60:y=1650:w=960:h=120:color=0x2E86FF@1:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=1685,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1540,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Link in Bio / Caption me':fontsize=28:fontcolor=white:x=(w-text_w)/2:y=1800[v2];[v0][v1][v2]concat=n=3:v=1:a=0,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v];[3:a]volume=1.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
             elif [ -s "$IMG1" ]; then
@@ -273,15 +311,11 @@ jobs:
                     with open('video.mp4','rb') as vf:
                       vdata = vf.read()
                     tr = requests.post(f"https://graph.facebook.com/v21.0/{vid_id}", data={"upload_phase":"transfer","upload_session_id":sess2,"start_offset":"0","access_token":fb_token}, files={"video_file_chunk": ("video.mp4", vdata, "video/mp4")}, timeout=180)
-                    print("FB REELS TRANSFER:", tr.status_code, str(tr.text)[:300])
+                    print("FB TRANSFER:", tr.status_code, str(tr.text)[:300])
                     fin = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/video_reels", json={"upload_phase":"finish","video_id":vid_id,"description":fb_caption,"access_token":fb_token}, timeout=30).json()
                     print("FB REELS POSTED:", str(fin)[:500])
-                    if "success" in fin or "id" in fin:
-                      print("FB REELS DONE")
-                    else:
-                      print("FB REELS FAIL - Finish me Error")
                   else:
-                    print("FB REELS FAIL - Start me video_id / session nahi mila")
+                    print("FB REELS FAIL - Start nahi hua")
                 except Exception as e:
                   print("FB VIDEO FAIL", str(e)[:500])
           except Exception as e:
