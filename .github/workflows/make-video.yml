@@ -8,6 +8,7 @@ on:
       title: { description: "Title", required: true, type: string }
       asin: { description: "ASIN", required: true, type: string }
       niche: { description: "Niche", required: true, type: string }
+      niche_hook: { description: "Niche Hook", required: false, type: string }
       caption: { description: "Caption", required: true, type: string }
       ig_id: { description: "IG ID", required: false, type: string }
       ig_token: { description: "IG Token", required: false, type: string }
@@ -25,169 +26,201 @@ jobs:
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng > /dev/null
           pip install -q google-api-python-client google-auth-oauthlib google-auth-httplib2 requests gTTS
-      - name: Download Real Images - 4 Rasta + Multi Image
+      - name: Download 6 Images - 【entity-Amazon¦canonical_name=Amazon】 Gallery Se
         run: |
           ASIN="${{ inputs.asin }}"
           IMG_URL="${{ inputs.image_url }}"
           IMGS="${{ inputs.images }}"
-          echo "ASIN=$ASIN IMG_URL=$IMG_URL IMGS=$IMGS"
-          rm -f product.jpg product_1.jpg product_2.jpg product_3.jpg amz.html jina.txt
+          echo "ASIN=$ASIN IMGS=$IMGS"
+          rm -f product_*.jpg amz.html jina.txt
           i=1
           echo "$IMGS" | tr ',' '\n' > /tmp/list.txt
           echo "$IMG_URL" >> /tmp/list.txt
-          for URL in $(cat /tmp/list.txt | head -n 4); do
+          for URL in $(cat /tmp/list.txt | head -n 6); do
             if [ -n "$URL" ] && [ "$URL" != "null" ]; then
               curl -sL -A "Mozilla/5.0" "$URL" -o product_$i.jpg || true
               SZ=$(stat -c%s product_$i.jpg 2>/dev/null || echo 0)
               if [ "$SZ" -lt 5000 ]; then rm -f product_$i.jpg; else i=$((i+1)); fi
             fi
           done
-          echo "RASTA 0 COUNT: $(ls product_*.jpg 2>/dev/null | wc -l)"
-          if [ ! -s product_1.jpg ]; then
-            curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" -H "Accept-Language: en-US,en;q=0.9" "https://www.amazon.in/dp/$ASIN" -o amz.html || true
-            PYIMG=$(python3 -c "
+          if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 4 ]; then
+            curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" "https://www.amazon.in/dp/$ASIN" -o amz.html || true
+            python3 - << 'PYIMG'
           import re
           try:
             t=open('amz.html',errors='ignore').read()
-            m=re.findall(r'https://m\.media-amazon\.com/images/I/[A-Za-z0-9._\-+%]+?\.jpg',t)
-            m=[x for x in m if '_SL' not in x and '_SX' not in x and '_SS' not in x and 'play-icon' not in x]
-            print(m[0] if m else '')
-          except: print('')
-          " || true)
-            echo "RASTA 1 IMG=$PYIMG"
-            if [ -n "$PYIMG" ]; then curl -sL -A "Mozilla/5.0" "$PYIMG" -o product_1.jpg || true; fi
+            all_imgs = re.findall(r'https://m\.media-amazon\.com/images/I/[A-Za-z0-9._\-+%]+?\.jpg', t)
+            seen=set(); out=[]
+            for u in all_imgs:
+              if 'play-icon' in u or '_SS' in u: continue
+              big = re.sub(r'\._[A-Z]{2}\d+_', '.', u)
+              big = re.sub(r'\._[A-Z]{2}\d+\.', '.', big)
+              if big not in seen:
+                seen.add(big); out.append(big)
+            print("GALLERY FOUND:", len(out))
+            open('/tmp/gallery.txt','w').write("\n".join(out[:6]))
+          except Exception as e:
+            print("GALLERY FAIL", e)
+          PYIMG
+            j=1
+            while [ $j -le 6 ]; do
+              if [ ! -s product_$j.jpg ]; then
+                GURL=$(sed -n "${j}p" /tmp/gallery.txt 2>/dev/null || echo "")
+                if [ -n "$GURL" ]; then curl -sL -A "Mozilla/5.0" "$GURL" -o product_$j.jpg || true; fi
+              fi
+              j=$((j+1))
+            done
           fi
-          if [ ! -s product_1.jpg ]; then
+          if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 3 ]; then
             curl -sL "https://r.jina.ai/https://www.amazon.in/dp/$ASIN" -o jina.txt || true
-            JIMG=$(grep -oE "https://m\.media-amazon\.com/images/I/[A-Za-z0-9._%+-]+\.jpg" jina.txt | grep -v "_SL" | grep -v "_SX" | head -n 1 || true)
-            echo "RASTA 2 IMG=$JIMG"
-            if [ -n "$JIMG" ]; then curl -sL -A "Mozilla/5.0" "$JIMG" -o product_1.jpg || true; fi
-          fi
-          if [ ! -s product_1.jpg ]; then
-            OG=$(curl -sL "https://api.microlink.io/?url=https://www.amazon.in/dp/$ASIN&meta=false&embed=image.url" | python3 -c "import sys,json; d=json.load(sys.stdin); print(d.get('data',{}).get('image',{}).get('url',''))" || true)
-            echo "RASTA 3 IMG=$OG"
-            if [ -n "$OG" ]; then curl -sL -A "Mozilla/5.0" "$OG" -o product_1.jpg || true; fi
+            grep -oE "https://m\.media-amazon\.com/images/I/[A-Za-z0-9._%+-]+\.jpg" jina.txt | grep -v "_SL" | grep -v "_SX" | head -n 6 > /tmp/jina_imgs.txt || true
+            k=1
+            for JU in $(cat /tmp/jina_imgs.txt); do
+              if [ ! -s product_$k.jpg ]; then curl -sL -A "Mozilla/5.0" "$JU" -o product_$k.jpg || true; fi
+              k=$((k+1))
+            done
           fi
           cp product_1.jpg product.jpg 2>/dev/null || true
-          ls -lh product_*.jpg || echo "NO IMAGE - Title wali Video banegi"
-          file product.jpg || true
-      - name: Make Voice + Music + CLEAR Premium Video - Details Bolega + Music Bajega
+          echo "TOTAL IMAGES: $(ls product_*.jpg 2>/dev/null | wc -l)"
+          ls -lh product_*.jpg || echo "NO IMAGE"
+      - name: Fetch Trending - Net Se Khud Lega
+        run: |
+          curl -sL "https://itunes.apple.com/in/rss/topsongs/limit=10/json" -o trending.json || echo "{}" > trending.json
+          python3 - << 'PYTREND'
+          import json, random
+          try:
+            d = json.load(open('trending.json'))
+            songs=[]
+            for e in d.get('feed', {}).get('entry', []):
+              name = e.get('im:name', {}).get('label','')
+              artist = e.get('im:artist', {}).get('label','')
+              if name: songs.append(f"{name} - {artist}")
+            print("TRENDING SONGS:", songs[:5])
+            pick = random.choice(songs) if songs else "Trending Song"
+          except Exception as e:
+            print("TRENDING FETCH FAIL:", e)
+            pick = "Trending Song"
+          lines = [f"Trending me chal raha hai {pick} aur ye product bhi trending hai", "Aaj ka trending product sab isko dhoond rahe hai", "Ye wala product abhi trending me hai sabse pehle dekho"]
+          line = random.choice(lines)
+          print("TRENDING LINE:", line)
+          open('trending_line.txt','w').write(line[:90])
+          open('trending_song.txt','w').write(pick[:60])
+          PYTREND
+          cat trending_line.txt || echo "Trending Product Dekho" > trending_line.txt
+      - name: Make Voice + Trending Music + PRO Editing - Rotate Slide Zoom
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
           FEATURES: ${{ inputs.features }}
+          NICHE_HOOK: ${{ inputs.niche_hook }}
         run: |
           TITLE_SHORT=$(echo "$TITLE" | cut -c1-60)
           echo "$TITLE_SHORT" > title.txt
           echo "$PRICE" > price.txt
-          echo "Is Price me Ye Kamaal? Dekho" > hook.txt
+          cat trending_line.txt > hook.txt
+          [ ! -s hook.txt ] && echo "Is Price me Ye Kamaal? Dekho" > hook.txt
           echo "Follow Karo - Link pe Click Karo" > cta.txt
           echo "$FEATURES" | tr '|' '\n' | head -n 3 > features.txt
           cat features.txt
+          echo "NICHE_HOOK: $NICHE_HOOK"
+          echo "FEATURES RAW: $FEATURES"
           cat > music_list.txt << 'EOF'
+          https://cdn.pixabay.com/audio/2024/05/20/audio_2c1e5b8a9c.mp3
+          https://cdn.pixabay.com/audio/2024/01/15/audio_5c2d1e8a9b.mp3
+          https://cdn.pixabay.com/audio/2023/09/28/audio_9c1b1e5b4c.mp3
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Upbeat%20Forever.mp3
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Boy%20Theme.mp3
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3
           EOF
           for NAME in fb yt common; do
             PICKED=$(shuf -n 1 music_list.txt 2>/dev/null || echo "")
-            echo "TRYING MUSIC $NAME: $PICKED"
             rm -f music_${NAME}.mp3
             if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
             SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
             if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
-              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -f lavfi -i "sine=frequency=660:duration=15" -filter_complex "[0:a]volume=0.15[a1];[1:a]volume=0.15[a2];[a1][a2]amix=inputs=2:duration=shortest[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -f lavfi -i "sine=frequency=660:duration=15" -filter_complex "[0:a]volume=0.25[a1];[1:a]volume=0.25[a2];[a1][a2]amix=inputs=2:duration=shortest[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
             fi
             echo "MUSIC $NAME SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
           done
           python3 - << 'PYVOICE'
-          import os, re, subprocess
-          title = os.environ.get('TITLE','').strip()[:90]
+          import os, re, subprocess, unicodedata
+          def clean(s):
+            s = unicodedata.normalize('NFKD', s).encode('ascii','ignore').decode('ascii')
+            s = re.sub(r'[^A-Za-z0-9 ,.\-]', ' ', s)
+            s = re.sub(r'\s+', ' ', s).strip()
+            return s
+          title_raw = os.environ.get('TITLE','').strip()
           price = os.environ.get('PRICE','').strip()
           feats_raw = os.environ.get('FEATURES','').strip()
+          niche_hook = clean(os.environ.get('NICHE_HOOK','').strip())[:80]
+          try:
+            trending = clean(open('trending_line.txt').read().strip())[:80]
+          except:
+            trending = ""
+          title = clean(title_raw)[:90]
           pm = re.search(r'([\d,]+)', price)
           price_num = pm.group(1) if pm else ""
-          feats = [f.strip()[:70] for f in feats_raw.split('|') if f.strip()]
+          feats = [clean(f)[:70] for f in feats_raw.split('|') if clean(f).strip()]
           feat_text = ". ".join(feats[:2])
-          print("TITLE:", title)
-          print("PRICE_NUM:", price_num)
           print("FEATS:", feats)
-          script_hi = f"Dekho ye kamaal product. {title}. "
-          script_en = f"Check this amazing product. {title}. "
-          if price_num:
-            script_hi += f"Price sirf {price_num} rupaye. "
-            script_en += f"Price only {price_num} rupees. "
-          if feat_text:
-            script_hi += f"{feat_text}. "
-            script_en += f"{feat_text}. "
-          script_hi += "Link bio me hai. Follow karo."
-          script_en += "Link is in bio. Follow now."
-          print("SCRIPT_HI:", script_hi)
-          print("SCRIPT_EN:", script_en)
+          print("NICHE_HOOK:", niche_hook)
+          print("TRENDING:", trending)
+          if not title: title = "Amazing Product"
+          # Script - Trending Line + Niche Hook + Naam + Price + 2 Features - Sirf Isi Product ke Details
+          script = ""
+          if trending: script += f"{trending}. "
+          if niche_hook: script += f"{niche_hook}. "
+          script += f"{title}. "
+          if price_num: script += f"Price sirf {price_num} rupaye. "
+          if feat_text: script += f"{feat_text}. "
+          else: script += "Best quality. Best price. "
+          script += "Link bio me hai. Follow karo."
+          script = clean(script)
+          print("VOICE SCRIPT:", script)
           made = False
           try:
-            from gtts import gTTS
-            gTTS(script_hi, lang='hi', slow=False).save('voice.mp3')
-            if os.path.getsize('voice.mp3') > 5000:
-              print("VOICE OK - Hindi gTTS")
+            subprocess.run(["espeak-ng", "-v", "en", "-s", "145", "-w", "voice.wav", script], timeout=25)
+            subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=2.0","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
+            if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 5000:
+              print("VOICE OK - espeak OFFLINE SIZE:", os.path.getsize('voice.mp3'))
               made = True
           except Exception as e:
-            print("VOICE Hindi FAIL:", str(e)[:200])
+            print("VOICE espeak FAIL:", str(e)[:200])
           if not made:
             try:
               from gtts import gTTS
-              gTTS(script_en, lang='en', slow=False).save('voice.mp3')
+              gTTS(script, lang='en', slow=False).save('voice.mp3')
               if os.path.getsize('voice.mp3') > 5000:
-                print("VOICE OK - English gTTS")
+                print("VOICE OK - gTTS")
                 made = True
             except Exception as e:
-              print("VOICE English FAIL:", str(e)[:200])
+              print("VOICE gTTS FAIL:", str(e)[:200])
           if not made:
-            try:
-              subprocess.run(["espeak-ng", "-v", "en", "-s", "150", "-w", "voice.wav", script_en], timeout=20)
-              subprocess.run(["ffmpeg","-y","-i","voice.wav","-c:a","libmp3lame","voice.mp3"], timeout=20)
-              if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 5000:
-                print("VOICE OK - espeak")
-                made = True
-            except Exception as e:
-              print("VOICE espeak FAIL:", str(e)[:200])
-          if not made:
-            print("VOICE ALL FAIL - Sirf Music Bajega")
+            print("VOICE ALL FAIL")
             open('voice.mp3','wb').write(b'')
-          else:
-            print("VOICE FINAL SIZE:", os.path.getsize('voice.mp3'))
           PYVOICE
-          ls -lh voice.mp3 || echo "NO VOICE"
-          IMG1="product_1.jpg"
-          IMG2="product_2.jpg"
-          IMG3="product_3.jpg"
+          IMG1="product_1.jpg"; IMG2="product_2.jpg"; IMG3="product_3.jpg"; IMG4="product_4.jpg"; IMG5="product_5.jpg"; IMG6="product_6.jpg"
           [ ! -s "$IMG2" ] && IMG2="$IMG1"
           [ ! -s "$IMG3" ] && IMG3="$IMG1"
+          [ ! -s "$IMG4" ] && IMG4="$IMG2"
+          [ ! -s "$IMG5" ] && IMG5="$IMG3"
+          [ ! -s "$IMG6" ] && IMG6="$IMG1"
           [ ! -s "$IMG1" ] && IMG1="product.jpg"
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
             if [ -s voice.mp3 ] && [ $(stat -c%s voice.mp3) -gt 5000 ]; then
-              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.18,atrim=0:15[m];[1:a]volume=1.0,atrim=0:15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0[aout]" -map "[aout]" -c:a aac -b:a 128k final_${NAME}.mp3 2>&1 | tail -n 3
+              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.25,atrim=0:15,aloudnorm[m];[1:a]volume=2.0,atrim=0:15,aloudnorm[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0,volume=1.5[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             else
-              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.35[aout]" -map "[aout]" -c:a aac -b:a 128k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.40,aloudnorm[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             fi
             echo "FINAL AUDIO $NAME SIZE: $(stat -c%s final_${NAME}.mp3 2>/dev/null || echo 0)"
-            if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then
-              echo "FINAL AUDIO FAIL - Music Copy Kar Raha Hu - $NAME"
-              cp "$MUS" final_${NAME}.mp3
-            fi
-            if [ -s "$IMG1" ] && [ -s "final_${NAME}.mp3" ]; then
-              ffmpeg -y -loop 1 -t 5 -i "$IMG1" -loop 1 -t 5 -i "$IMG2" -loop 1 -t 5 -i "$IMG3" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=34:fontcolor=white:x=(w-text_w)/2:y=100[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=0:w=1080:h=180:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='PRODUCT DETAILS':fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=30,drawbox=x=60:y=900:w=960:h=220:color=black@0.70:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile=features.txt:fontsize=28:fontcolor=white:x=90:y=920:line_spacing=12[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.3)':d=125:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=60:y=1650:w=960:h=120:color=0x2E86FF@1:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=1685,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1540,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Link in Bio / Caption me':fontsize=28:fontcolor=white:x=(w-text_w)/2:y=1800[v2];[v0][v1][v2]concat=n=3:v=1:a=0,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v];[3:a]volume=1.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
-            elif [ -s "$IMG1" ]; then
-              ffmpeg -y -loop 1 -i "$IMG1" -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,fade=t=in:st=0:d=0.5,fade=t=out:st=14.5:d=0.5,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
-            else
-              ffmpeg -y -f lavfi -i color=c=0x111111:s=1080x1920:d=15 -f lavfi -i anullsrc=r=44100:cl=stereo -t 15 -filter_complex "[0:v]drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=44:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=36:fontcolor=white:x=(w-text_w)/2:y=100,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1720,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,format=yuv420p[v]" -map "[v]" -map 1:a -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -shortest video_${NAME}.mp4
-            fi
+            if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then cp "$MUS" final_${NAME}.mp3; fi
+            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.002,1.25)':d=62:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,rotate=a='0.08*sin(2*PI*t/2.5)':c=none:ow=1080:oh=1920,drawbox=x=0:y=0:w=1080:h=220:color=black@0.75:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=34:fontcolor=white:x=(w-text_w)/2:y=100,drawbox=x=0:y=1880:w=1080:h=40:color=white@0.30:t=fill,drawbox=x=0:y=1880:w='1080*t/2.5':h=40:color=0xFFD700:t=fill[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='1.15-0.001*t':d=62:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,rotate=a='-0.06*sin(2*PI*t/2.5)':c=none:ow=1080:oh=1920,drawbox=x=60:y=900:w=960:h=220:color=black@0.70:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='PRODUCT DETAILS':fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=30,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile=features.txt:fontsize=28:fontcolor=white:x=90:y=920:line_spacing=12[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.002,1.30)':d=62:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,rotate=a='0.05*sin(2*PI*t/2.5)':c=none:ow=1080:oh=1920,drawbox=x=60:y=1650:w=960:h=120:color=0x2E86FF@1:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=1685,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1540[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.0015,1.20)':d=62:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=0:y=1700:w=1080:h=220:color=black@0.80:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Link in Bio / Caption me':fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=30:fontcolor=yellow:x=(w-text_w)/2:y=1720[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='1.20-0.001*t':d=62:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,zoompan=z='min(zoom+0.002,1.25)':d=62:x='iw/2-(iw/zoom/2)':y='ih/2-(ih/zoom/2)':s=1080x1920,drawbox=x=60:y=1650:w=960:h=120:color=0x2E86FF@1:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize='44+6*sin(2*PI*t)':fontcolor=white:x=(w-text_w)/2:y=1685[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,fade=t=in:st=0:d=0.4,fade=t=out:st=14.6:d=0.4,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
           done
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
           ls -lh video.mp4
-      - name: Upload YT Shorts + Insta Reels + FB Reels - FINAL - Release Link + YT Comment Auto
+      - name: Upload YT Shorts + Insta Reels + FB Reels - FINAL
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
@@ -249,7 +282,6 @@ jobs:
               try:
                 c = yt.commentThreads().insert(part='snippet', body={'snippet':{'videoId':res['id'],'topLevelComment':{'snippet':{'textOriginal':'👉 Buy Karne ke Liye Yahan Click Karo:\n' + buy_link + '\n✅ Follow Karo - Roz Naya Product'}}}}).execute()
                 print("YT COMMENT OK", c['id'])
-                print("YT COMMENT - Pin ke Liye YT App me Comment ko Hold karke Pin Dabao - API se Pin Nahi Hota")
               except Exception as e:
                 print("YT COMMENT FAIL", str(e)[:300])
             except Exception as e:
@@ -261,22 +293,18 @@ jobs:
             fb_token = os.environ.get('FB_TOKEN','')
             repo = os.environ.get('GITHUB_REPOSITORY','')
             gh_tok = os.environ.get('GH_TOKEN','')
-            print("IG ID FOUND:", "YES" if ig_id else "NO", "FB ID FOUND:", "YES" if fb_id else "NO")
             pub_url = ""
             if (ig_id or fb_id) and repo and gh_tok:
               tag = f"reel-{asin}-{int(time.time())}"
               G = "git" + "hub"
               r = requests.post("https://api." + G + ".com/repos/" + repo + "/releases", headers={"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd." + G + "+json"}, json={"tag_name": tag, "name": tag, "draft": False, "prerelease": False}, timeout=30).json()
               rel_id = r.get('id')
-              print("GH RELEASE:", rel_id)
               if rel_id:
                 up_url = "https://uploads." + G + ".com/repos/" + repo + "/releases/" + str(rel_id) + "/assets?name=video.mp4"
                 with open('video.mp4','rb') as f:
                   up = requests.post(up_url, headers={"Authorization": f"Bearer {gh_tok}", "Content-Type": "video/mp4"}, data=f, timeout=120).json()
                 if up.get('browser_download_url'):
                   pub_url = up['browser_download_url']
-                  print("GITHUB VIDEO URL OK", pub_url[:100])
-              print("PUBLIC VIDEO URL:", pub_url[:100] if pub_url else "NONE")
               if pub_url.startswith('http') and ig_id and ig_token:
                 ig_caption = "#ad | As an " + A + " Associate I earn from qualifying purchases.\n" + desc + "\nLink in Bio - Telegram pe saare Products dekho"
                 cr = requests.post(f"https://graph.facebook.com/v21.0/{ig_id}/media", json={"media_type":"REELS","video_url":pub_url,"caption":ig_caption,"access_token":ig_token}, timeout=30).json()
@@ -287,35 +315,27 @@ jobs:
                   for i in range(30):
                     time.sleep(10)
                     st = requests.get(f"https://graph.facebook.com/v21.0/{cid}?fields=status_code,status&access_token={ig_token}", timeout=30).json()
-                    print("IG STATUS:", st)
                     if st.get('status_code')=='FINISHED':
                       finished = True
                       break
                     if st.get('status_code')=='ERROR':
-                      print("IG ERROR:", st); break
+                      break
                   if finished:
                     pub = requests.post(f"https://graph.facebook.com/v21.0/{ig_id}/media_publish", json={"creation_id":cid,"access_token":ig_token}, timeout=30).json()
                     print("IG REELS PUBLISHED:", pub)
-                  else:
-                    print("IG REELS FAIL - FINISHED nahi hua")
-                else:
-                  print("IG REELS FAIL - Container nahi bana:", str(cr)[:500])
               if fb_id and fb_token:
                 try:
                   fb_caption = "#ad | As an " + A + " Associate I earn from qualifying purchases.\n" + desc + "\nLink pe Click karo - Direct " + A + " khulega"
                   st1 = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/video_reels", json={"upload_phase":"start","access_token":fb_token}, timeout=30).json()
-                  print("FB REELS START:", str(st1)[:500])
                   vid_id = st1.get("video_id")
                   sess2 = st1.get("upload_session_id")
                   if vid_id and sess2:
                     with open('video.mp4','rb') as vf:
                       vdata = vf.read()
                     tr = requests.post(f"https://graph.facebook.com/v21.0/{vid_id}", data={"upload_phase":"transfer","upload_session_id":sess2,"start_offset":"0","access_token":fb_token}, files={"video_file_chunk": ("video.mp4", vdata, "video/mp4")}, timeout=180)
-                    print("FB TRANSFER:", tr.status_code, str(tr.text)[:300])
+                    print("FB TRANSFER:", tr.status_code)
                     fin = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/video_reels", json={"upload_phase":"finish","video_id":vid_id,"description":fb_caption,"access_token":fb_token}, timeout=30).json()
                     print("FB REELS POSTED:", str(fin)[:500])
-                  else:
-                    print("FB REELS FAIL - Start nahi hua")
                 except Exception as e:
                   print("FB VIDEO FAIL", str(e)[:500])
           except Exception as e:
