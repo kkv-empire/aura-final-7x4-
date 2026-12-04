@@ -25,14 +25,13 @@ jobs:
       - name: Install ffmpeg + Python Lib
         run: |
           sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng > /dev/null
-          pip install -q google-api-python-client google-auth-oauthlib google-auth-httplib2 requests gTTS
-      - name: Download 6 Images - Amazon Gallery Se
+          pip install -q google-api-python-client google-auth-oauthlib google-auth-httplib2 requests gTTS Pillow
+      - name: Download 6 Images
         run: |
           ASIN="${{ inputs.asin }}"
           IMG_URL="${{ inputs.image_url }}"
           IMGS="${{ inputs.images }}"
-          echo "ASIN=$ASIN IMGS=$IMGS"
-          rm -f product_*.jpg amz.html jina.txt
+          rm -f product_*.jpg proc_*.jpg amz.html jina.txt
           i=1
           echo "$IMGS" | tr ',' '\n' > /tmp/list.txt
           echo "$IMG_URL" >> /tmp/list.txt
@@ -57,7 +56,6 @@ jobs:
               big = re.sub(r'\._[A-Z]{2}\d+\.', '.', big)
               if big not in seen:
                 seen.add(big); out.append(big)
-            print("GALLERY FOUND:", len(out))
             open('/tmp/gallery.txt','w').write("\n".join(out[:6]))
           except Exception as e:
             print("GALLERY FAIL", e)
@@ -71,19 +69,9 @@ jobs:
               j=$((j+1))
             done
           fi
-          if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 3 ]; then
-            curl -sL "https://r.jina.ai/https://www.amazon.in/dp/$ASIN" -o jina.txt || true
-            grep -oE "https://m\.media-amazon\.com/images/I/[A-Za-z0-9._%+-]+\.jpg" jina.txt | grep -v "_SL" | grep -v "_SX" | head -n 6 > /tmp/jina_imgs.txt || true
-            k=1
-            for JU in $(cat /tmp/jina_imgs.txt); do
-              if [ ! -s product_$k.jpg ]; then curl -sL -A "Mozilla/5.0" "$JU" -o product_$k.jpg || true; fi
-              k=$((k+1))
-            done
-          fi
           cp product_1.jpg product.jpg 2>/dev/null || true
           echo "TOTAL IMAGES: $(ls product_*.jpg 2>/dev/null | wc -l)"
-          ls -lh product_*.jpg || echo "NO IMAGE"
-      - name: Fetch Trending - Net Se Khud Lega
+      - name: Fetch Trending
         run: |
           curl -sL "https://itunes.apple.com/in/rss/topsongs/limit=10/json" -o trending.json || echo "{}" > trending.json
           python3 - << 'PYTREND'
@@ -95,19 +83,15 @@ jobs:
               name = e.get('im:name', {}).get('label','')
               artist = e.get('im:artist', {}).get('label','')
               if name: songs.append(f"{name} - {artist}")
-            print("TRENDING SONGS:", songs[:5])
             pick = random.choice(songs) if songs else "Trending Song"
-          except Exception as e:
-            print("TRENDING FETCH FAIL:", e)
+          except:
             pick = "Trending Song"
           lines = [f"Trending me chal raha hai {pick} aur ye product bhi trending hai", "Aaj ka trending product sab isko dhoond rahe hai", "Ye wala product abhi trending me hai sabse pehle dekho"]
           line = random.choice(lines)
-          print("TRENDING LINE:", line)
           open('trending_line.txt','w').write(line[:90])
-          open('trending_song.txt','w').write(pick[:60])
           PYTREND
           cat trending_line.txt || echo "Trending Product Dekho" > trending_line.txt
-      - name: Make Voice + Music + SIMPLE Video - No Rotate No Zoom
+      - name: Make Voice + Music + Rotate Zoom Text - PYTHON Se - FINAL
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
@@ -121,7 +105,6 @@ jobs:
           [ ! -s hook.txt ] && echo "Is Price me Ye Kamaal? Dekho" > hook.txt
           echo "Follow Karo - Link pe Click Karo" > cta.txt
           echo "$FEATURES" | tr '|' '\n' | head -n 3 > features.txt
-          cat features.txt
           cat > music_list.txt << 'EOF'
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Upbeat%20Forever.mp3
           https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Boy%20Theme.mp3
@@ -133,9 +116,8 @@ jobs:
             if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
             SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
             if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
-              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -f lavfi -i "sine=frequency=660:duration=15" -filter_complex "[0:a]volume=0.25[a1];[1:a]volume=0.25[a2];[a1][a2]amix=inputs=2:duration=shortest[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -filter_complex "[0:a]volume=0.25[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
             fi
-            echo "MUSIC $NAME SIZE: $(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)"
           done
           python3 - << 'PYVOICE'
           import os, re, subprocess, unicodedata
@@ -173,7 +155,7 @@ jobs:
             subprocess.run(["espeak-ng", "-v", "en", "-s", "145", "-w", "voice.wav", script], timeout=25)
             subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=2.0","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
             if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 5000:
-              print("VOICE OK - espeak OFFLINE SIZE:", os.path.getsize('voice.mp3'))
+              print("VOICE OK")
               made = True
           except Exception as e:
             print("VOICE espeak FAIL:", str(e)[:200])
@@ -181,16 +163,81 @@ jobs:
             try:
               from gtts import gTTS
               gTTS(script, lang='en', slow=False).save('voice.mp3')
-              if os.path.getsize('voice.mp3') > 5000:
-                print("VOICE OK - gTTS")
-                made = True
+              made = True
             except Exception as e:
               print("VOICE gTTS FAIL:", str(e)[:200])
           if not made:
-            print("VOICE ALL FAIL")
             open('voice.mp3','wb').write(b'')
           PYVOICE
-          IMG1="product_1.jpg"; IMG2="product_2.jpg"; IMG3="product_3.jpg"; IMG4="product_4.jpg"; IMG5="product_5.jpg"; IMG6="product_6.jpg"
+          python3 - << 'PYEDIT'
+          import os
+          from PIL import Image, ImageDraw, ImageFont
+          def load_font(size, bold=False):
+            for p in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
+              try: return ImageFont.truetype(p, size)
+              except: pass
+            return ImageFont.load_default()
+          try: hook = open('hook.txt').read().strip()[:60]
+          except: hook = "Is Price me Ye Kamaal? Dekho"
+          try: title = open('title.txt').read().strip()[:60]
+          except: title = "Amazing Product"
+          try: price = open('price.txt').read().strip()[:30]
+          except: price = ""
+          try: feats = [l.strip()[:60] for l in open('features.txt').read().splitlines() if l.strip()][:3]
+          except: feats = []
+          try: cta = open('cta.txt').read().strip()[:50]
+          except: cta = "Follow Karo - Link pe Click Karo"
+          angles = [3, -3, 2, -2, 3, -3]
+          zooms = [1.15, 1.10, 1.20, 1.12, 1.15, 1.18]
+          for idx in range(1, 7):
+            src = f"product_{idx}.jpg"
+            if not os.path.exists(src): src = "product_1.jpg"
+            try:
+              im = Image.open(src).convert("RGB")
+              # ZOOM - thoda crop karke bada karo
+              w,h = im.size
+              z = zooms[idx-1]
+              nw, nh = int(w/z), int(h/z)
+              left = (w-nw)//2; top = (h-nh)//2
+              im = im.crop((left, top, left+nw, top+nh))
+              im = im.resize((1080, 1920))
+              # ROTATE - thoda ghumao, white background pe
+              im = im.rotate(angles[idx-1], resample=Image.BICUBIC, expand=False, fillcolor=(255,255,255))
+              d = ImageDraw.Draw(im)
+              f_big = load_font(44, True); f_mid = load_font(36, True); f_small = load_font(30, False)
+              if idx == 1:
+                d.rectangle([0,0,1080,230], fill=(0,0,0))
+                d.text((540, 50), hook, font=f_mid, fill=(255,215,0), anchor="ma")
+                d.text((540, 120), title, font=f_mid, fill=(255,255,255), anchor="ma")
+                d.rectangle([0,1880,1080,1920], fill=(255,215,0))
+              elif idx == 2:
+                d.rectangle([60,900,1020,1150], fill=(0,0,0))
+                d.text((540, 920), "PRODUCT DETAILS", font=f_big, fill=(255,215,0), anchor="ma")
+                y = 980
+                for f in feats:
+                  d.text((100, y), f, font=f_small, fill=(255,255,255))
+                  y += 45
+              elif idx == 3:
+                d.rectangle([60,1650,1020,1790], fill=(46,134,255))
+                d.text((540, 1680), "SHOP NOW >", font=f_big, fill=(255,255,255), anchor="ma")
+                d.text((540, 1540), price, font=f_big, fill=(255,215,0), anchor="ma")
+              elif idx == 4:
+                d.rectangle([0,1700,1080,1920], fill=(0,0,0))
+                d.text((540, 1740), cta, font=f_mid, fill=(255,215,0), anchor="ma")
+                d.text((540, 1820), "Link in Bio / Caption me", font=f_mid, fill=(255,255,255), anchor="ma")
+              elif idx == 6:
+                d.rectangle([60,1650,1020,1790], fill=(46,134,255))
+                d.text((540, 1680), "SHOP NOW >", font=f_big, fill=(255,255,255), anchor="ma")
+              im.save(f"proc_{idx}.jpg", quality=92)
+              print(f"PROC OK {idx}")
+            except Exception as e:
+              print(f"PROC FAIL {idx} {e}")
+              try:
+                from shutil import copyfile
+                copyfile(src, f"proc_{idx}.jpg")
+              except: pass
+          PYEDIT
+          IMG1="proc_1.jpg"; IMG2="proc_2.jpg"; IMG3="proc_3.jpg"; IMG4="proc_4.jpg"; IMG5="proc_5.jpg"; IMG6="proc_6.jpg"
           [ ! -s "$IMG2" ] && IMG2="$IMG1"
           [ ! -s "$IMG3" ] && IMG3="$IMG1"
           [ ! -s "$IMG4" ] && IMG4="$IMG2"
@@ -204,9 +251,8 @@ jobs:
             else
               ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.40[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             fi
-            echo "FINAL AUDIO $NAME SIZE: $(stat -c%s final_${NAME}.mp3 2>/dev/null || echo 0)"
             if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then cp "$MUS" final_${NAME}.mp3; fi
-            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=0:w=1080:h=220:color=black:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=hook.txt:fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=20,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=title.txt:fontsize=34:fontcolor=white:x=(w-text_w)/2:y=100[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=60:y=900:w=960:h=220:color=black:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='PRODUCT DETAILS':fontsize=40:fontcolor=yellow:x=(w-text_w)/2:y=30,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf:textfile=features.txt:fontsize=28:fontcolor=white:x=90:y=920[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=60:y=1650:w=960:h=120:color=blue:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=1685,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=price.txt:fontsize=48:fontcolor=yellow:x=(w-text_w)/2:y=1540[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=0:y=1700:w=1080:h=220:color=black:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='Link in Bio / Caption me':fontsize=32:fontcolor=white:x=(w-text_w)/2:y=1800,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:textfile=cta.txt:fontsize=30:fontcolor=yellow:x=(w-text_w)/2:y=1720[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white,drawbox=x=60:y=1650:w=960:h=120:color=blue:t=fill,drawtext=fontfile=/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf:text='SHOP NOW  >':fontsize=44:fontcolor=white:x=(w-text_w)/2:y=1685[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
+            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
           done
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
@@ -271,7 +317,7 @@ jobs:
               res = req.execute()
               print("YT SHORTS OK", res['id'], "FILE:", yt_file)
               try:
-                c = yt.commentThreads().insert(part='snippet', body={'snippet':{'videoId':res['id'],'topLevelComment':{'snippet':{'textOriginal':'Buy Karne ke Liye Yahan Click Karo:\n' + buy_link + '\nFollow Karo - Roz Naya Product'}}}}).execute()
+                c = yt.commentThreads().insert(part='snippet', body={'snippet':{'videoId':res['id'],'topLevelComment':{'snippet':{'textOriginal':'👉 Buy Karne ke Liye Yahan Click Karo:\n' + buy_link + '\n✅ Follow Karo - Roz Naya Product'}}}}).execute()
                 print("YT COMMENT OK", c['id'])
               except Exception as e:
                 print("YT COMMENT FAIL", str(e)[:300])
