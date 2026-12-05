@@ -10,8 +10,8 @@ on:
       niche: { description: "Niche", required: true, type: string }
       niche_hook: { description: "Niche Hook", required: false, type: string }
       caption: { description: "Caption", required: true, type: string }
-      ig_id: { description: "IG ID", required: false, type: string }
-      ig_token: { description: "IG Token", required: false, type: string }
+      ig_id: { description: "【entity-IG¦canonical_name=IG】 ID", required: false, type: string }
+      ig_token: { description: "【entity-IG¦canonical_name=IG】 Token", required: false, type: string }
       fb_id: { description: "FB Page ID", required: false, type: string }
       fb_token: { description: "FB Page Token", required: false, type: string }
       price: { description: "Price Text", required: false, type: string }
@@ -194,14 +194,12 @@ jobs:
             if not os.path.exists(src): src = "product_1.jpg"
             try:
               im = Image.open(src).convert("RGB")
-              # ZOOM - thoda crop karke bada karo
               w,h = im.size
               z = zooms[idx-1]
               nw, nh = int(w/z), int(h/z)
               left = (w-nw)//2; top = (h-nh)//2
               im = im.crop((left, top, left+nw, top+nh))
               im = im.resize((1080, 1920))
-              # ROTATE - thoda ghumao, white background pe
               im = im.rotate(angles[idx-1], resample=Image.BICUBIC, expand=False, fillcolor=(255,255,255))
               d = ImageDraw.Draw(im)
               f_big = load_font(44, True); f_mid = load_font(36, True); f_small = load_font(30, False)
@@ -342,6 +340,7 @@ jobs:
                   up = requests.post(up_url, headers={"Authorization": f"Bearer {gh_tok}", "Content-Type": "video/mp4"}, data=f, timeout=120).json()
                 if up.get('browser_download_url'):
                   pub_url = up['browser_download_url']
+              print("PUB_URL:", "YES" if pub_url.startswith('http') else "NO")
               if pub_url.startswith('http') and ig_id and ig_token:
                 ig_caption = "#ad | As an " + A + " Associate I earn from qualifying purchases.\n" + desc + "\nLink in Bio - Telegram pe saare Products dekho"
                 cr = requests.post(f"https://graph.facebook.com/v21.0/{ig_id}/media", json={"media_type":"REELS","video_url":pub_url,"caption":ig_caption,"access_token":ig_token}, timeout=30).json()
@@ -351,30 +350,39 @@ jobs:
                   finished = False
                   for i in range(30):
                     time.sleep(10)
-                    st = requests.get(f"https://graph.facebook.com/v21.0/{cid}?fields=status_code,status&access_token={ig_token}", timeout=30).json()
-                    if st.get('status_code')=='FINISHED':
+                    st = requests.get(f"https://graph.facebook.com/v21.0/{cid}", params={"fields":"status_code,status","access_token":ig_token}, timeout=30).json()
+                    print(f"IG STATUS {i+1}:", str(st)[:300])
+                    sc = (st.get('status_code') or '').upper()
+                    if sc == 'FINISHED':
                       finished = True
                       break
-                    if st.get('status_code')=='ERROR':
+                    if sc in ('ERROR','EXPIRED'):
                       break
                   if finished:
-                    pub = requests.post(f"https://graph.facebook.com/v21.0/{ig_id}/media_publish", json={"creation_id":cid,"access_token":ig_token}, timeout=30).json()
-                    print("IG REELS PUBLISHED:", pub)
-              if fb_id and fb_token:
-                try:
-                  fb_caption = "#ad | As an " + A + " Associate I earn from qualifying purchases.\n" + desc + "\nLink pe Click karo - Direct " + A + " khulega"
-                  st1 = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/video_reels", json={"upload_phase":"start","access_token":fb_token}, timeout=30).json()
-                  vid_id = st1.get("video_id")
-                  sess2 = st1.get("upload_session_id")
-                  if vid_id and sess2:
-                    with open('video.mp4','rb') as vf:
-                      vdata = vf.read()
-                    tr = requests.post(f"https://graph.facebook.com/v21.0/{vid_id}", data={"upload_phase":"transfer","upload_session_id":sess2,"start_offset":"0","access_token":fb_token}, files={"video_file_chunk": ("video.mp4", vdata, "video/mp4")}, timeout=180)
-                    print("FB TRANSFER:", tr.status_code)
-                    fin = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/video_reels", json={"upload_phase":"finish","video_id":vid_id,"description":fb_caption,"access_token":fb_token}, timeout=30).json()
-                    print("FB REELS POSTED:", str(fin)[:500])
-                except Exception as e:
-                  print("FB VIDEO FAIL", str(e)[:500])
+                    pb = requests.post(f"https://graph.facebook.com/v21.0/{ig_id}/media_publish", json={"creation_id":cid,"access_token":ig_token}, timeout=30).json()
+                    print("IG REELS PUBLISHED:", str(pb)[:500])
+                  else:
+                    print("IG REELS NOT READY - TIMEOUT")
+              # ===== FB - REELS + FEED VIDEO - DONO =====
+              try:
+                print("FB ID:", "YES" if fb_id else "NO", "FB TOKEN:", "YES" if fb_token else "NO")
+                if fb_id and fb_token and pub_url.startswith('http'):
+                  fb_caption = desc + "\n\nBuy Link: " + buy_link + "\nFollow Karo - Roz Naya Product"
+                  fb_r = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/video_reels", json={"video_url": pub_url, "description": fb_caption, "access_token": fb_token}, timeout=60).json()
+                  print("FB REELS:", str(fb_r)[:500])
+                  fb_f = requests.post(f"https://graph.facebook.com/v21.0/{fb_id}/videos", json={"file_url": pub_url, "description": fb_caption, "access_token": fb_token}, timeout=60).json()
+                  print("FB FEED VIDEO:", str(fb_f)[:500])
+                  vid_id = fb_f.get('id') or fb_r.get('id')
+                  if vid_id and buy_link:
+                    try:
+                      cm = requests.post(f"https://graph.facebook.com/v21.0/{vid_id}/comments", json={"message": "👉 Buy Karne Ke Liye Yahan Click Karo:\n" + buy_link, "access_token": fb_token}, timeout=30).json()
+                      print("FB COMMENT:", str(cm)[:300])
+                    except Exception as e:
+                      print("FB COMMENT FAIL", str(e)[:200])
+                else:
+                  print("FB SKIP - FB_ID / FB_TOKEN / pub_url missing")
+              except Exception as e:
+                print("FB UPLOAD FAIL", str(e)[:500])
           except Exception as e:
-            print("IG/FB REELS FAIL", str(e)[:500])
+            print("IG/FB BLOCK FAIL", str(e)[:500])
           PY
