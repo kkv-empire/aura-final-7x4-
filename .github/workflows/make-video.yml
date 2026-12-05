@@ -10,8 +10,8 @@ on:
       niche: { description: "Niche", required: true, type: string }
       niche_hook: { description: "Niche Hook", required: false, type: string }
       caption: { description: "Caption", required: true, type: string }
-      ig_id: { description: "【entity-IG¦canonical_name=IG】 ID", required: false, type: string }
-      ig_token: { description: "【entity-IG¦canonical_name=IG】 Token", required: false, type: string }
+      ig_id: { description: "IG ID", required: false, type: string }
+      ig_token: { description: "IG Token", required: false, type: string }
       fb_id: { description: "FB Page ID", required: false, type: string }
       fb_token: { description: "FB Page Token", required: false, type: string }
       price: { description: "Price Text", required: false, type: string }
@@ -69,6 +69,19 @@ jobs:
               j=$((j+1))
             done
           fi
+          if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 1 ]; then
+            echo "NO IMAGE - MAKE CLASSIC PLACEHOLDER"
+            python3 - << 'PYHOLD'
+          from PIL import Image, ImageDraw, ImageFont
+          im = Image.new("RGB", (1080, 1080), (12, 12, 12))
+          d = ImageDraw.Draw(im)
+          try: f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
+          except: f = ImageFont.load_default()
+          d.text((540, 540), "CLASSIC PRODUCT", font=f, fill=(212,175,55), anchor="ma")
+          im.save("product_1.jpg", quality=92)
+          print("PLACEHOLDER OK")
+          PYHOLD
+          fi
           cp product_1.jpg product.jpg 2>/dev/null || true
           echo "TOTAL IMAGES: $(ls product_*.jpg 2>/dev/null | wc -l)"
       - name: Fetch Trending
@@ -91,7 +104,7 @@ jobs:
           open('trending_line.txt','w').write(line[:90])
           PYTREND
           cat trending_line.txt || echo "Trending Product Dekho" > trending_line.txt
-      - name: Make Voice + Music + Rotate Zoom Text - PYTHON Se - FINAL
+      - name: Make Voice + Music + Classic Edit - PYTHON Se - FINAL
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
@@ -116,7 +129,7 @@ jobs:
             if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
             SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
             if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
-              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -filter_complex "[0:a]volume=0.25[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -filter_complex "[0:a]volume=0.20[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
             fi
           done
           python3 - << 'PYVOICE'
@@ -152,7 +165,7 @@ jobs:
           print("VOICE SCRIPT:", script)
           made = False
           try:
-            subprocess.run(["espeak-ng", "-v", "en", "-s", "145", "-w", "voice.wav", script], timeout=25)
+            subprocess.run(["espeak-ng", "-v", "en", "-s", "140", "-w", "voice.wav", script], timeout=25)
             subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=2.0","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
             if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 5000:
               print("VOICE OK")
@@ -177,57 +190,64 @@ jobs:
               try: return ImageFont.truetype(p, size)
               except: pass
             return ImageFont.load_default()
-          try: hook = open('hook.txt').read().strip()[:60]
+          try: hook = open('hook.txt').read().strip()[:55]
           except: hook = "Is Price me Ye Kamaal? Dekho"
-          try: title = open('title.txt').read().strip()[:60]
+          try: title = open('title.txt').read().strip()[:55]
           except: title = "Amazing Product"
           try: price = open('price.txt').read().strip()[:30]
           except: price = ""
-          try: feats = [l.strip()[:60] for l in open('features.txt').read().splitlines() if l.strip()][:3]
+          try: feats = [l.strip()[:55] for l in open('features.txt').read().splitlines() if l.strip()][:2]
           except: feats = []
           try: cta = open('cta.txt').read().strip()[:50]
           except: cta = "Follow Karo - Link pe Click Karo"
-          angles = [3, -3, 2, -2, 3, -3]
-          zooms = [1.15, 1.10, 1.20, 1.12, 1.15, 1.18]
+          GOLD = (212, 175, 55)
+          WHITE = (255, 255, 255)
+          BLACK = (10, 10, 10)
           for idx in range(1, 7):
             src = f"product_{idx}.jpg"
             if not os.path.exists(src): src = "product_1.jpg"
+            if not os.path.exists(src): src = "product.jpg"
             try:
               im = Image.open(src).convert("RGB")
+              bg = Image.new("RGB", (1080, 1920), BLACK)
               w,h = im.size
-              z = zooms[idx-1]
-              nw, nh = int(w/z), int(h/z)
+              nw, nh = int(w*0.92), int(h*0.92)
               left = (w-nw)//2; top = (h-nh)//2
-              im = im.crop((left, top, left+nw, top+nh))
-              im = im.resize((1080, 1920))
-              im = im.rotate(angles[idx-1], resample=Image.BICUBIC, expand=False, fillcolor=(255,255,255))
-              d = ImageDraw.Draw(im)
-              f_big = load_font(44, True); f_mid = load_font(36, True); f_small = load_font(30, False)
+              im2 = im.crop((left, top, left+nw, top+nh))
+              im2 = im2.resize((920, 920))
+              bg.paste(im2, (80, 420))
+              d = ImageDraw.Draw(bg)
+              f_big = load_font(42, True); f_mid = load_font(34, True); f_small = load_font(30, False); f_price = load_font(56, True)
+              d.rectangle([0,0,1080,120], fill=(0,0,0))
+              d.rectangle([0,1800,1080,1920], fill=(0,0,0))
+              d.rectangle([0,120,1080,125], fill=GOLD)
+              d.rectangle([0,1795,1080,1800], fill=GOLD)
               if idx == 1:
-                d.rectangle([0,0,1080,230], fill=(0,0,0))
-                d.text((540, 50), hook, font=f_mid, fill=(255,215,0), anchor="ma")
-                d.text((540, 120), title, font=f_mid, fill=(255,255,255), anchor="ma")
-                d.rectangle([0,1880,1080,1920], fill=(255,215,0))
+                d.text((540, 200), hook, font=f_mid, fill=GOLD, anchor="ma")
+                d.text((540, 260), title, font=f_mid, fill=WHITE, anchor="ma")
+                d.text((540, 1450), "PREMIUM  •  CLASSIC  •  TRENDING", font=f_small, fill=GOLD, anchor="ma")
               elif idx == 2:
-                d.rectangle([60,900,1020,1150], fill=(0,0,0))
-                d.text((540, 920), "PRODUCT DETAILS", font=f_big, fill=(255,215,0), anchor="ma")
-                y = 980
+                d.text((540, 200), "PRODUCT DETAILS", font=f_big, fill=GOLD, anchor="ma")
+                y = 1450
                 for f in feats:
-                  d.text((100, y), f, font=f_small, fill=(255,255,255))
-                  y += 45
+                  d.text((540, y), f, font=f_small, fill=WHITE, anchor="ma")
+                  y += 50
               elif idx == 3:
-                d.rectangle([60,1650,1020,1790], fill=(46,134,255))
-                d.text((540, 1680), "SHOP NOW >", font=f_big, fill=(255,255,255), anchor="ma")
-                d.text((540, 1540), price, font=f_big, fill=(255,215,0), anchor="ma")
+                d.text((540, 1450), "PRICE REVEAL", font=f_mid, fill=GOLD, anchor="ma")
+                d.text((540, 1520), price, font=f_price, fill=GOLD, anchor="ma")
               elif idx == 4:
-                d.rectangle([0,1700,1080,1920], fill=(0,0,0))
-                d.text((540, 1740), cta, font=f_mid, fill=(255,215,0), anchor="ma")
-                d.text((540, 1820), "Link in Bio / Caption me", font=f_mid, fill=(255,255,255), anchor="ma")
+                d.rectangle([240, 1480, 840, 1590], fill=(212,175,55))
+                d.text((540, 1510), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
+                d.text((540, 1650), cta, font=f_mid, fill=WHITE, anchor="ma")
+              elif idx == 5:
+                d.text((540, 200), title, font=f_mid, fill=WHITE, anchor="ma")
+                d.text((540, 1450), price, font=f_price, fill=GOLD, anchor="ma")
               elif idx == 6:
-                d.rectangle([60,1650,1020,1790], fill=(46,134,255))
-                d.text((540, 1680), "SHOP NOW >", font=f_big, fill=(255,255,255), anchor="ma")
-              im.save(f"proc_{idx}.jpg", quality=92)
-              print(f"PROC OK {idx}")
+                d.rectangle([240, 1480, 840, 1590], fill=(212,175,55))
+                d.text((540, 1510), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
+                d.text((540, 1650), "Link in Bio / Caption me", font=f_mid, fill=WHITE, anchor="ma")
+              bg.save(f"proc_{idx}.jpg", quality=92)
+              print(f"CLASSIC PROC OK {idx}")
             except Exception as e:
               print(f"PROC FAIL {idx} {e}")
               try:
@@ -245,12 +265,12 @@ jobs:
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
             if [ -s voice.mp3 ] && [ $(stat -c%s voice.mp3) -gt 5000 ]; then
-              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.25,atrim=0:15[m];[1:a]volume=2.0,atrim=0:15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0,volume=1.5[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.20,atrim=0:15[m];[1:a]volume=2.0,atrim=0:15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0,volume=1.5[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             else
-              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.40[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.35[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             fi
             if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then cp "$MUS" final_${NAME}.mp3; fi
-            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
+            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
           done
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
@@ -363,7 +383,6 @@ jobs:
                     print("IG REELS PUBLISHED:", str(pb)[:500])
                   else:
                     print("IG REELS NOT READY - TIMEOUT")
-              # ===== FB - REELS + FEED VIDEO - DONO =====
               try:
                 print("FB ID:", "YES" if fb_id else "NO", "FB TOKEN:", "YES" if fb_token else "NO")
                 if fb_id and fb_token and pub_url.startswith('http'):
