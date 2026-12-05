@@ -70,14 +70,14 @@ jobs:
             done
           fi
           if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 1 ]; then
-            echo "NO IMAGE - MAKE CLASSIC PLACEHOLDER"
+            echo "NO IMAGE - MAKE STAGE PLACEHOLDER"
             python3 - << 'PYHOLD'
           from PIL import Image, ImageDraw, ImageFont
-          im = Image.new("RGB", (1080, 1080), (12, 12, 12))
+          im = Image.new("RGB", (1080, 1080), (8, 8, 8))
           d = ImageDraw.Draw(im)
           try: f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
           except: f = ImageFont.load_default()
-          d.text((540, 540), "CLASSIC PRODUCT", font=f, fill=(212,175,55), anchor="ma")
+          d.text((540, 540), "STAGE PRODUCT", font=f, fill=(212,175,55), anchor="ma")
           im.save("product_1.jpg", quality=92)
           print("PLACEHOLDER OK")
           PYHOLD
@@ -104,7 +104,7 @@ jobs:
           open('trending_line.txt','w').write(line[:90])
           PYTREND
           cat trending_line.txt || echo "Trending Product Dekho" > trending_line.txt
-      - name: Make Voice + Music + Classic Edit - PYTHON Se - FINAL
+      - name: Make Voice LOUD + Music LOW + Stage Upgrade - FINAL
         env:
           TITLE: ${{ inputs.title }}
           PRICE: ${{ inputs.price }}
@@ -129,7 +129,7 @@ jobs:
             if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
             SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
             if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
-              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -filter_complex "[0:a]volume=0.20[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -filter_complex "[0:a]volume=0.08[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
             fi
           done
           python3 - << 'PYVOICE'
@@ -163,28 +163,38 @@ jobs:
           script += "Link bio me hai. Follow karo."
           script = clean(script)
           print("VOICE SCRIPT:", script)
+          print("VOICE SCRIPT LEN:", len(script))
           made = False
+          # TRY 1 - espeak LOUD + SLOW - 130 speed + amplitude 200
           try:
-            subprocess.run(["espeak-ng", "-v", "en", "-s", "140", "-w", "voice.wav", script], timeout=25)
-            subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=2.0","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
-            if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 5000:
-              print("VOICE OK")
+            subprocess.run(["espeak-ng", "-v", "en", "-s", "130", "-a", "200", "-w", "voice.wav", script], timeout=25)
+            subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=3.5,loudnorm=I=-12:TP=-1:LRA=8","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
+            if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 8000:
+              print("VOICE OK ESPEAK LOUD - SIZE", os.path.getsize('voice.mp3'))
               made = True
+            else:
+              print("VOICE ESPEAK TOO SMALL", os.path.getsize('voice.mp3') if os.path.exists('voice.mp3') else 0)
           except Exception as e:
             print("VOICE espeak FAIL:", str(e)[:200])
+          # TRY 2 - gTTS - LOUD
           if not made:
             try:
               from gtts import gTTS
-              gTTS(script, lang='en', slow=False).save('voice.mp3')
-              made = True
+              gTTS(script, lang='en', slow=False).save('voice_raw.mp3')
+              subprocess.run(["ffmpeg","-y","-i","voice_raw.mp3","-af","volume=3.5","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
+              if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 8000:
+                print("VOICE OK GTTS LOUD - SIZE", os.path.getsize('voice.mp3'))
+                made = True
             except Exception as e:
               print("VOICE gTTS FAIL:", str(e)[:200])
           if not made:
+            print("VOICE ALL FAIL - NO VOICE FILE")
             open('voice.mp3','wb').write(b'')
           PYVOICE
+          ls -lh voice.mp3 music_*.mp3 || true
           python3 - << 'PYEDIT'
-          import os
-          from PIL import Image, ImageDraw, ImageFont
+          import os, math
+          from PIL import Image, ImageDraw, ImageFont, ImageFilter
           def load_font(size, bold=False):
             for p in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
               try: return ImageFont.truetype(p, size)
@@ -201,53 +211,89 @@ jobs:
           try: cta = open('cta.txt').read().strip()[:50]
           except: cta = "Follow Karo - Link pe Click Karo"
           GOLD = (212, 175, 55)
+          GOLD_LIGHT = (255, 215, 0)
           WHITE = (255, 255, 255)
-          BLACK = (10, 10, 10)
           for idx in range(1, 7):
             src = f"product_{idx}.jpg"
             if not os.path.exists(src): src = "product_1.jpg"
             if not os.path.exists(src): src = "product.jpg"
             try:
               im = Image.open(src).convert("RGB")
-              bg = Image.new("RGB", (1080, 1920), BLACK)
+              # STAGE - Pure Black + Spotlight
+              bg = Image.new("RGB", (1080, 1920), (5, 5, 5))
+              # Spotlight - centre bright
+              spot = Image.new("L", (1080, 1920), 0)
+              sd = ImageDraw.Draw(spot)
+              sd.ellipse([140, 100, 940, 1500], fill=90)
+              spot = spot.filter(ImageFilter.GaussianBlur(180))
+              glow = Image.new("RGB", (1080, 1920), (45, 35, 10))
+              bg = Image.composite(glow, bg, spot)
+              d = ImageDraw.Draw(bg)
+              # STAGE FLOOR - Gold line + Reflection area
+              d.rectangle([0, 1400, 1080, 1410], fill=GOLD)
+              d.rectangle([0, 1400, 1080, 1450], fill=(25, 20, 8))
+              # PRODUCT SIZE - Stage Zoom - 1st frame small to big feel - idx1 smaller, others full
+              if idx == 1:
+                pw = 700; ph = 700; px = 190; py = 480
+              elif idx == 2:
+                pw = 880; ph = 880; px = 100; py = 380
+              else:
+                pw = 920; ph = 920; px = 80; py = 360
               w,h = im.size
               nw, nh = int(w*0.92), int(h*0.92)
               left = (w-nw)//2; top = (h-nh)//2
               im2 = im.crop((left, top, left+nw, top+nh))
-              im2 = im2.resize((920, 920))
-              bg.paste(im2, (80, 420))
+              im2 = im2.resize((pw, ph))
+              # SHADOW - below product
+              shadow = Image.new("RGBA", (pw+40, 80), (0,0,0,0))
+              shd = ImageDraw.Draw(shadow)
+              shd.ellipse([20, 10, pw+20, 70], fill=(0,0,0,120))
+              shadow = shadow.filter(ImageFilter.GaussianBlur(12))
+              bg.paste(shadow, (px-20, 1380), shadow)
+              # GOLD FRAME - around product
+              frame = Image.new("RGB", (pw+16, ph+16), GOLD)
+              frame.paste(im2, (8, 8))
+              bg.paste(frame, (px-8, py-8))
+              # REFLECTION - faded copy below floor
+              refl = frame.resize((pw+16, 180))
+              refl = refl.transpose(Image.FLIP_TOP_BOTTOM)
+              refl.putalpha(70)
+              bg.paste(refl, (px-8, 1412), refl)
               d = ImageDraw.Draw(bg)
-              f_big = load_font(42, True); f_mid = load_font(34, True); f_small = load_font(30, False); f_price = load_font(56, True)
-              d.rectangle([0,0,1080,120], fill=(0,0,0))
-              d.rectangle([0,1800,1080,1920], fill=(0,0,0))
-              d.rectangle([0,120,1080,125], fill=GOLD)
-              d.rectangle([0,1795,1080,1800], fill=GOLD)
+              f_big = load_font(42, True); f_mid = load_font(34, True); f_small = load_font(28, False); f_price = load_font(64, True); f_hook = load_font(38, True)
+              # Cinematic Bars
+              d.rectangle([0,0,1080,110], fill=(0,0,0))
+              d.rectangle([0,1810,1080,1920], fill=(0,0,0))
+              d.rectangle([0,110,1080,115], fill=GOLD)
+              d.rectangle([0,1805,1080,1810], fill=GOLD)
               if idx == 1:
-                d.text((540, 200), hook, font=f_mid, fill=GOLD, anchor="ma")
-                d.text((540, 260), title, font=f_mid, fill=WHITE, anchor="ma")
-                d.text((540, 1450), "PREMIUM  •  CLASSIC  •  TRENDING", font=f_small, fill=GOLD, anchor="ma")
+                d.text((540, 180), "★  STAGE  •  PREMIUM  •  CLASSIC  ★", font=f_small, fill=GOLD, anchor="ma")
+                d.text((540, 240), hook, font=f_hook, fill=GOLD_LIGHT, anchor="ma")
+                d.text((540, 300), title, font=f_mid, fill=WHITE, anchor="ma")
+                d.text((540, 1650), "WATCH TILL END", font=f_mid, fill=GOLD, anchor="ma")
               elif idx == 2:
-                d.text((540, 200), "PRODUCT DETAILS", font=f_big, fill=GOLD, anchor="ma")
-                y = 1450
+                d.text((540, 180), "PRODUCT DETAILS", font=f_big, fill=GOLD, anchor="ma")
+                y = 1520
                 for f in feats:
-                  d.text((540, y), f, font=f_small, fill=WHITE, anchor="ma")
-                  y += 50
+                  d.text((540, y), "✓  " + f, font=f_small, fill=WHITE, anchor="ma")
+                  y += 55
               elif idx == 3:
-                d.text((540, 1450), "PRICE REVEAL", font=f_mid, fill=GOLD, anchor="ma")
-                d.text((540, 1520), price, font=f_price, fill=GOLD, anchor="ma")
+                d.text((540, 180), "PRICE REVEAL", font=f_mid, fill=GOLD, anchor="ma")
+                d.text((540, 1520), price, font=f_price, fill=GOLD_LIGHT, anchor="ma")
+                d.text((540, 1620), "LIMITED OFFER", font=f_small, fill=WHITE, anchor="ma")
               elif idx == 4:
-                d.rectangle([240, 1480, 840, 1590], fill=(212,175,55))
-                d.text((540, 1510), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
-                d.text((540, 1650), cta, font=f_mid, fill=WHITE, anchor="ma")
+                d.rectangle([220, 1520, 860, 1630], fill=GOLD)
+                d.text((540, 1550), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
+                d.text((540, 1680), cta, font=f_mid, fill=WHITE, anchor="ma")
               elif idx == 5:
-                d.text((540, 200), title, font=f_mid, fill=WHITE, anchor="ma")
-                d.text((540, 1450), price, font=f_price, fill=GOLD, anchor="ma")
+                d.text((540, 180), title, font=f_mid, fill=WHITE, anchor="ma")
+                d.text((540, 1520), price, font=f_price, fill=GOLD_LIGHT, anchor="ma")
               elif idx == 6:
-                d.rectangle([240, 1480, 840, 1590], fill=(212,175,55))
-                d.text((540, 1510), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
-                d.text((540, 1650), "Link in Bio / Caption me", font=f_mid, fill=WHITE, anchor="ma")
+                d.rectangle([220, 1520, 860, 1630], fill=GOLD)
+                d.text((540, 1550), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
+                d.text((540, 1680), "Link in Bio / Caption me", font=f_mid, fill=WHITE, anchor="ma")
               bg.save(f"proc_{idx}.jpg", quality=92)
-              print(f"CLASSIC PROC OK {idx}")
+              print(f"STAGE PROC OK {idx}")
             except Exception as e:
               print(f"PROC FAIL {idx} {e}")
               try:
@@ -264,13 +310,16 @@ jobs:
           [ ! -s "$IMG1" ] && IMG1="product.jpg"
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
-            if [ -s voice.mp3 ] && [ $(stat -c%s voice.mp3) -gt 5000 ]; then
-              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.20,atrim=0:15[m];[1:a]volume=2.0,atrim=0:15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0,volume=1.5[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+            VSZ=$(stat -c%s voice.mp3 2>/dev/null || echo 0)
+            echo "VOICE SIZE for $NAME: $VSZ"
+            if [ -s voice.mp3 ] && [ "$VSZ" -gt 8000 ]; then
+              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.08,atrim=0:15[m];[1:a]volume=3.5,atrim=0:15,apad=whole_dur=15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:weights='0.15 1.0',volume=1.8[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp voice.mp3 final_${NAME}.mp3
             else
+              echo "NO VOICE - USE MUSIC ONLY for $NAME"
               ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.35[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             fi
             if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then cp "$MUS" final_${NAME}.mp3; fi
-            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
+            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v5];[v0][v1]blend=all_expr='if(gt(N,12),B,A)'[v01];[v01][v2]blend=all_expr='if(gt(N,12),B,A)'[v012];[v012][v3]blend=all_expr='if(gt(N,12),B,A)'[v0123];[v0123][v4]blend=all_expr='if(gt(N,12),B,A)'[v01234];[v01234][v5]blend=all_expr='if(gt(N,12),B,A)'[vout];[vout]format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4 || ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=black[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
           done
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
