@@ -165,7 +165,6 @@ jobs:
           print("VOICE SCRIPT:", script)
           print("VOICE SCRIPT LEN:", len(script))
           made = False
-          # TRY 1 - espeak LOUD + SLOW - 130 speed + amplitude 200
           try:
             subprocess.run(["espeak-ng", "-v", "en", "-s", "130", "-a", "200", "-w", "voice.wav", script], timeout=25)
             subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=3.5,loudnorm=I=-12:TP=-1:LRA=8","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
@@ -176,7 +175,6 @@ jobs:
               print("VOICE ESPEAK TOO SMALL", os.path.getsize('voice.mp3') if os.path.exists('voice.mp3') else 0)
           except Exception as e:
             print("VOICE espeak FAIL:", str(e)[:200])
-          # TRY 2 - gTTS - LOUD
           if not made:
             try:
               from gtts import gTTS
@@ -219,9 +217,7 @@ jobs:
             if not os.path.exists(src): src = "product.jpg"
             try:
               im = Image.open(src).convert("RGB")
-              # STAGE - Pure Black + Spotlight
               bg = Image.new("RGB", (1080, 1920), (5, 5, 5))
-              # Spotlight - centre bright
               spot = Image.new("L", (1080, 1920), 0)
               sd = ImageDraw.Draw(spot)
               sd.ellipse([140, 100, 940, 1500], fill=90)
@@ -229,10 +225,8 @@ jobs:
               glow = Image.new("RGB", (1080, 1920), (45, 35, 10))
               bg = Image.composite(glow, bg, spot)
               d = ImageDraw.Draw(bg)
-              # STAGE FLOOR - Gold line + Reflection area
               d.rectangle([0, 1400, 1080, 1410], fill=GOLD)
               d.rectangle([0, 1400, 1080, 1450], fill=(25, 20, 8))
-              # PRODUCT SIZE - Stage Zoom - 1st frame small to big feel - idx1 smaller, others full
               if idx == 1:
                 pw = 700; ph = 700; px = 190; py = 480
               elif idx == 2:
@@ -244,24 +238,20 @@ jobs:
               left = (w-nw)//2; top = (h-nh)//2
               im2 = im.crop((left, top, left+nw, top+nh))
               im2 = im2.resize((pw, ph))
-              # SHADOW - below product
               shadow = Image.new("RGBA", (pw+40, 80), (0,0,0,0))
               shd = ImageDraw.Draw(shadow)
               shd.ellipse([20, 10, pw+20, 70], fill=(0,0,0,120))
               shadow = shadow.filter(ImageFilter.GaussianBlur(12))
               bg.paste(shadow, (px-20, 1380), shadow)
-              # GOLD FRAME - around product
               frame = Image.new("RGB", (pw+16, ph+16), GOLD)
               frame.paste(im2, (8, 8))
               bg.paste(frame, (px-8, py-8))
-              # REFLECTION - faded copy below floor
               refl = frame.resize((pw+16, 180))
               refl = refl.transpose(Image.FLIP_TOP_BOTTOM)
               refl.putalpha(70)
               bg.paste(refl, (px-8, 1412), refl)
               d = ImageDraw.Draw(bg)
               f_big = load_font(42, True); f_mid = load_font(34, True); f_small = load_font(28, False); f_price = load_font(64, True); f_hook = load_font(38, True)
-              # Cinematic Bars
               d.rectangle([0,0,1080,110], fill=(0,0,0))
               d.rectangle([0,1810,1080,1920], fill=(0,0,0))
               d.rectangle([0,110,1080,115], fill=GOLD)
@@ -399,17 +389,35 @@ jobs:
             gh_tok = os.environ.get('GH_TOKEN','')
             pub_url = ""
             if (ig_id or fb_id) and repo and gh_tok:
-              tag = f"reel-{asin}-{int(time.time())}"
-              G = "git" + "hub"
-              r = requests.post("https://api." + G + ".com/repos/" + repo + "/releases", headers={"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd." + G + "+json"}, json={"tag_name": tag, "name": tag, "draft": False, "prerelease": False}, timeout=30).json()
-              rel_id = r.get('id')
-              if rel_id:
-                up_url = "https://uploads." + G + ".com/repos/" + repo + "/releases/" + str(rel_id) + "/assets?name=video.mp4"
-                with open('video.mp4','rb') as f:
-                  up = requests.post(up_url, headers={"Authorization": f"Bearer {gh_tok}", "Content-Type": "video/mp4"}, data=f, timeout=120).json()
-                if up.get('browser_download_url'):
-                  pub_url = up['browser_download_url']
-              print("PUB_URL:", "YES" if pub_url.startswith('http') else "NO")
+              # TRY 1 - GitHub Release
+              try:
+                tag = f"reel-{asin}-{int(time.time())}"
+                G = "git" + "hub"
+                rr = requests.post("https://api." + G + ".com/repos/" + repo + "/releases", headers={"Authorization": f"Bearer {gh_tok}", "Accept": "application/vnd." + G + "+json"}, json={"tag_name": tag, "name": tag, "draft": False, "prerelease": False}, timeout=30)
+                print("RELEASE STATUS:", rr.status_code, str(rr.text)[:500])
+                rj = rr.json() if rr.text else {}
+                rel_id = rj.get('id')
+                if rel_id:
+                  up_url = "https://uploads." + G + ".com/repos/" + repo + "/releases/" + str(rel_id) + "/assets?name=video.mp4"
+                  with open('video.mp4','rb') as f:
+                    up = requests.post(up_url, headers={"Authorization": f"Bearer {gh_tok}", "Content-Type": "video/mp4"}, data=f, timeout=120).json()
+                  print("UPLOAD ASSET:", str(up)[:500])
+                  if up.get('browser_download_url'):
+                    pub_url = up['browser_download_url']
+              except Exception as e:
+                print("RELEASE FAIL:", str(e)[:500])
+              # TRY 2 - Fallback 0x0.st - Release Fail Ho To Bhi Link Banega
+              if not pub_url.startswith('http'):
+                try:
+                  print("TRY FALLBACK 0x0.st")
+                  with open('video.mp4','rb') as f:
+                    fr = requests.post("https://0x0.st", files={"file": ("video.mp4", f, "video/mp4")}, timeout=120)
+                  print("FALLBACK STATUS:", fr.status_code, fr.text[:200])
+                  if fr.status_code == 200 and fr.text.strip().startswith('http'):
+                    pub_url = fr.text.strip()
+                except Exception as e:
+                  print("FALLBACK FAIL:", str(e)[:500])
+              print("PUB_URL:", "YES " + pub_url if pub_url.startswith('http') else "NO")
               if pub_url.startswith('http') and ig_id and ig_token:
                 ig_caption = "#ad | As an " + A + " Associate I earn from qualifying purchases.\n" + desc + "\nLink in Bio - Telegram pe saare Products dekho"
                 cr = requests.post(f"https://graph.facebook.com/v21.0/{ig_id}/media", json={"media_type":"REELS","video_url":pub_url,"caption":ig_caption,"access_token":ig_token}, timeout=30).json()
