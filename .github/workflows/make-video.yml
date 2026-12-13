@@ -167,7 +167,6 @@ jobs:
           script += "Link is in bio. Follow now."
           script = clean(script)
           print("VOICE SCRIPT:", script)
-          print("VOICE SCRIPT LEN:", len(script))
           made = False
           try:
             subprocess.run(["espeak-ng", "-v", "en", "-s", "130", "-a", "200", "-w", "voice.wav", script], timeout=25)
@@ -175,8 +174,6 @@ jobs:
             if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 8000:
               print("VOICE OK ESPEAK LOUD - SIZE", os.path.getsize('voice.mp3'))
               made = True
-            else:
-              print("VOICE ESPEAK TOO SMALL", os.path.getsize('voice.mp3') if os.path.exists('voice.mp3') else 0)
           except Exception as e:
             print("VOICE espeak FAIL:", str(e)[:200])
           if not made:
@@ -195,7 +192,7 @@ jobs:
           PYVOICE
           ls -lh voice.mp3 music_*.mp3 || true
           python3 - << 'PYEDIT'
-          import os, math
+          import os
           from PIL import Image, ImageDraw, ImageFont, ImageFilter
           def load_font(size, bold=False):
             for p in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
@@ -213,7 +210,6 @@ jobs:
           try: cta = open('cta.txt').read().strip()[:50]
           except: cta = "Follow Now - Click The Link To Buy"
           GOLD = (212, 175, 55)
-          GOLD_LIGHT = (255, 215, 0)
           WHITE = (255, 255, 255)
           BLACK = (0, 0, 0)
           for idx in range(1, 7):
@@ -223,15 +219,8 @@ jobs:
             try:
               im = Image.open(src).convert("RGB")
               bg = Image.new("RGB", (1080, 1920), (255, 255, 255))
-              spot = Image.new("L", (1080, 1920), 0)
-              sd = ImageDraw.Draw(spot)
-              sd.ellipse([140, 100, 940, 1500], fill=25)
-              spot = spot.filter(ImageFilter.GaussianBlur(180))
-              glow = Image.new("RGB", (1080, 1920), (245, 245, 245))
-              bg = Image.composite(glow, bg, spot)
               d = ImageDraw.Draw(bg)
               d.rectangle([0, 1400, 1080, 1410], fill=GOLD)
-              d.rectangle([0, 1400, 1080, 1450], fill=(250, 248, 240))
               if idx == 1:
                 pw = 700; ph = 700; px = 190; py = 480
               elif idx == 2:
@@ -243,18 +232,9 @@ jobs:
               left = (w-nw)//2; top = (h-nh)//2
               im2 = im.crop((left, top, left+nw, top+nh))
               im2 = im2.resize((pw, ph))
-              shadow = Image.new("RGBA", (pw+40, 80), (0,0,0,0))
-              shd = ImageDraw.Draw(shadow)
-              shd.ellipse([20, 10, pw+20, 70], fill=(0,0,0,60))
-              shadow = shadow.filter(ImageFilter.GaussianBlur(12))
-              bg.paste(shadow, (px-20, 1380), shadow)
               frame = Image.new("RGB", (pw+16, ph+16), GOLD)
               frame.paste(im2, (8, 8))
               bg.paste(frame, (px-8, py-8))
-              refl = frame.resize((pw+16, 180))
-              refl = refl.transpose(Image.FLIP_TOP_BOTTOM)
-              refl.putalpha(70)
-              bg.paste(refl, (px-8, 1412), refl)
               d = ImageDraw.Draw(bg)
               f_big = load_font(42, True); f_mid = load_font(34, True); f_small = load_font(28, False); f_price = load_font(64, True); f_hook = load_font(38, True)
               d.rectangle([0,0,1080,110], fill=(0,0,0))
@@ -306,27 +286,30 @@ jobs:
           for NAME in fb yt common; do
             MUS="music_${NAME}.mp3"
             VSZ=$(stat -c%s voice.mp3 2>/dev/null || echo 0)
-            echo "VOICE SIZE for $NAME: $VSZ"
             if [ -s voice.mp3 ] && [ "$VSZ" -gt 8000 ]; then
               ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.08,atrim=0:15[m];[1:a]volume=3.5,atrim=0:15,apad=whole_dur=15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:weights='0.15 1.0',volume=1.8[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp voice.mp3 final_${NAME}.mp3
             else
-              echo "NO VOICE - USE MUSIC ONLY for $NAME"
               ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.35[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
             fi
             if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then cp "$MUS" final_${NAME}.mp3; fi
-            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v5];[v0][v1]blend=all_expr='if(gt(N,12),B,A)'[v01];[v01][v2]blend=all_expr='if(gt(N,12),B,A)'[v012];[v012][v3]blend=all_expr='if(gt(N,12),B,A)'[v0123];[v0123][v4]blend=all_expr='if(gt(N,12),B,A)'[v01234];[v01234][v5]blend=all_expr='if(gt(N,12),B,A)'[vout];[vout]format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4 || ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
+            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
           done
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
           ls -lh video.mp4
-      - name: Upload YT Shorts + Insta Reels + FB Reels - FINAL
+      - name: Upload YT Shorts + Insta Reels + FB Reels - OLD WORKING + REAL
         env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
           YT_REFRESH_JSON: ${{ secrets.YT_REFRESH_JSON }}
-          YT_JSON: ${{ secrets.YT_JSON }}
           YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_AIVENDORA: ${{ secrets.YT_AIVENDORA }}
+          YT_TRENDMIND: ${{ secrets.YT_TRENDMIND }}
+          YT_NICHEPILOT: ${{ secrets.YT_NICHEPILOT }}
+          YT_ADBRAINX: ${{ secrets.YT_ADBRAINX }}
+          YT_SMARTSHIPLY: ${{ secrets.YT_SMARTSHIPLY }}
+          YT_CARTFLOW: ${{ secrets.YT_CARTFLOW }}
+          YT_GLOBALDROP: ${{ secrets.YT_GLOBALDROP }}
           IG_ID: ${{ inputs.ig_id }}
           IG_TOKEN: ${{ inputs.ig_token }}
           FB_ID: ${{ inputs.fb_id }}
@@ -336,19 +319,27 @@ jobs:
           NICHE: ${{ inputs.niche }}
         run: |
           python3 - << 'PYUP'
-          import os, json, requests
+          import os, json, time, requests
           title = os.environ.get('TITLE','Amazing Product')[:90]
           caption = os.environ.get('CAPTION','')[:800]
-          niche = os.environ.get('NICHE','aivendora')
-          # YouTube Upload - uses YT_REFRESH_JSON per niche if present
+          niche = os.environ.get('NICHE','aivendora').lower()
+          print("NICHE:", niche)
+          print("IG_ID LEN:", len(os.environ.get('IG_ID','')), "FB_ID LEN:", len(os.environ.get('FB_ID','')))
+          print("IG_TOKEN LEN:", len(os.environ.get('IG_TOKEN','')), "FB_TOKEN LEN:", len(os.environ.get('FB_TOKEN','')))
+          # YT - OLD WORKING LOGIC - per-niche secret first
           try:
             from googleapiclient.discovery import build
             from googleapiclient.http import MediaFileUpload
             from google.oauth2.credentials import Credentials
-            refresh_map = {}
-            try: refresh_map = json.loads(os.environ.get('YT_REFRESH_JSON','{}'))
-            except: refresh_map = {}
-            refresh_token = refresh_map.get(niche) or refresh_map.get(niche.lower()) or os.environ.get('YT_REFRESH_TOKEN','')
+            refresh_token = os.environ.get('YT_' + niche.upper(), '')
+            if not refresh_token:
+              try:
+                m = json.loads(os.environ.get('YT_REFRESH_JSON','{}'))
+                refresh_token = m.get(niche) or m.get(niche.upper()) or m.get(niche.lower()) or ''
+              except: refresh_token = ''
+            if not refresh_token:
+              refresh_token = os.environ.get('YT_REFRESH_TOKEN','')
+            print("YT TOKEN FOUND:", "YES" if refresh_token else "NO")
             if refresh_token and os.path.exists('video_yt.mp4'):
               creds = Credentials(None, refresh_token=refresh_token, token_uri="https://oauth2.googleapis.com/token", client_id=os.environ.get('YT_CLIENT_ID'), client_secret=os.environ.get('YT_CLIENT_SECRET'))
               yt = build('youtube','v3', credentials=creds)
@@ -357,26 +348,56 @@ jobs:
               resp = req.execute()
               print("YT OK", resp.get('id'))
             else:
-              print("YT SKIP - no token or no video")
+              print("YT SKIP - token or video missing")
           except Exception as e:
-            print("YT FAIL", str(e)[:300])
-          # Instagram Reels
+            print("YT FAIL", str(e)[:500])
+          def get_public_url(fname):
+            for url, name in [("https://transfer.sh/" + fname, "transfer.sh"), ("https://0x0.st", "0x0.st")]:
+              try:
+                if "transfer" in name:
+                  r = requests.post(url, data=open(fname,'rb').read(), timeout=120)
+                else:
+                  r = requests.post(url, files={'file': open(fname,'rb')}, timeout=120)
+                u = r.text.strip()
+                print(name, "URL:", u[:100])
+                if u.startswith("http"): return u
+              except Exception as e:
+                print(name, "FAIL", str(e)[:200])
+            return ""
+          # IG - REAL
           try:
             ig_id = os.environ.get('IG_ID',''); ig_token = os.environ.get('IG_TOKEN','')
             if ig_id and ig_token and os.path.exists('video_common.mp4'):
-              print("IG - video ready for upload via container - check IG_ID", ig_id[:6])
+              pub = get_public_url('video_common.mp4')
+              print("IG PUBLIC:", pub[:100])
+              if pub:
+                c = requests.post(f"https://graph.facebook.com/v18.0/{ig_id}/media", data={"media_type": "REELS", "video_url": pub, "caption": caption, "access_token": ig_token}, timeout=60)
+                print("IG CONTAINER:", c.text[:500])
+                cid = c.json().get('id')
+                if cid:
+                  for i in range(12):
+                    s = requests.get(f"https://graph.facebook.com/v18.0/{cid}?fields=status_code&access_token={ig_token}", timeout=30)
+                    print("IG STATUS:", s.text[:200])
+                    if 'FINISHED' in s.text: break
+                    time.sleep(10)
+                  p = requests.post(f"https://graph.facebook.com/v18.0/{ig_id}/media_publish", data={"creation_id": cid, "access_token": ig_token}, timeout=60)
+                  print("IG PUBLISH:", p.text[:500])
             else:
-              print("IG SKIP - no creds")
+              print("IG SKIP - no id/token/video")
           except Exception as e:
-            print("IG FAIL", str(e)[:200])
-          # Facebook Reels
+            print("IG FAIL", str(e)[:500])
+          # FB - REAL
           try:
             fb_id = os.environ.get('FB_ID',''); fb_token = os.environ.get('FB_TOKEN','')
             if fb_id and fb_token and os.path.exists('video_fb.mp4'):
-              print("FB - video ready for upload via container - check FB_ID", fb_id[:6])
+              pub = get_public_url('video_fb.mp4')
+              print("FB PUBLIC:", pub[:100])
+              if pub:
+                s = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"video_url": pub, "description": caption, "access_token": fb_token}, timeout=120)
+                print("FB PUBLISH:", s.text[:800])
             else:
-              print("FB SKIP - no creds")
+              print("FB SKIP - no id/token/video")
           except Exception as e:
-            print("FB FAIL", str(e)[:200])
+            print("FB FAIL", str(e)[:500])
           PYUP
           ls -lh video_*.mp4
