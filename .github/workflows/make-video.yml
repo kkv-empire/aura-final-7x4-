@@ -10,8 +10,8 @@ on:
       niche: { description: "Niche", required: true, type: string }
       niche_hook: { description: "Niche Hook", required: false, type: string }
       caption: { description: "Caption", required: true, type: string }
-      ig_id: { description: "IG ID", required: false, type: string }
-      ig_token: { description: "IG Token", required: false, type: string }
+      ig_id: { description: "【entity-IG¦canonical_name=IG】 ID", required: false, type: string }
+      ig_token: { description: "【entity-IG¦canonical_name=IG】 Token", required: false, type: string }
       fb_id: { description: "FB Page ID", required: false, type: string }
       fb_token: { description: "FB Page Token", required: false, type: string }
       price: { description: "Price Text", required: false, type: string }
@@ -242,7 +242,7 @@ jobs:
               d.rectangle([0,110,1080,115], fill=GOLD)
               d.rectangle([0,1805,1080,1810], fill=GOLD)
               if idx == 1:
-                d.text((540, 180), "★  PREMIUM  •  WORLDWIDE  •  BEST DEAL  ★", font=f_small, fill=GOLD, anchor="ma")
+                d.text((540, 180), "PREMIUM  -  WORLDWIDE  -  BEST DEAL", font=f_small, fill=GOLD, anchor="ma")
                 d.text((540, 240), hook, font=f_hook, fill=(0,0,0), anchor="ma")
                 d.text((540, 300), title, font=f_mid, fill=BLACK, anchor="ma")
                 d.text((540, 1650), "WATCH TILL END", font=f_mid, fill=GOLD, anchor="ma")
@@ -250,7 +250,7 @@ jobs:
                 d.text((540, 180), "PRODUCT DETAILS", font=f_big, fill=(0,0,0), anchor="ma")
                 y = 1520
                 for f in feats:
-                  d.text((540, y), "✓  " + f, font=f_small, fill=BLACK, anchor="ma")
+                  d.text((540, y), "  " + f, font=f_small, fill=BLACK, anchor="ma")
                   y += 55
               elif idx == 3:
                 d.text((540, 180), "PRICE REVEAL", font=f_mid, fill=(0,0,0), anchor="ma")
@@ -297,7 +297,7 @@ jobs:
           ls -lh video_*.mp4
           cp video_fb.mp4 video.mp4
           ls -lh video.mp4
-      - name: Upload YT Shorts + Insta Reels + FB Reels - OLD WORKING + REAL
+      - name: Upload YT Shorts + Insta Reels + FB Reels - CATBOX FIX
         env:
           YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
           YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
@@ -326,7 +326,6 @@ jobs:
           print("NICHE:", niche)
           print("IG_ID LEN:", len(os.environ.get('IG_ID','')), "FB_ID LEN:", len(os.environ.get('FB_ID','')))
           print("IG_TOKEN LEN:", len(os.environ.get('IG_TOKEN','')), "FB_TOKEN LEN:", len(os.environ.get('FB_TOKEN','')))
-          # YT - OLD WORKING LOGIC - per-niche secret first
           try:
             from googleapiclient.discovery import build
             from googleapiclient.http import MediaFileUpload
@@ -352,24 +351,36 @@ jobs:
           except Exception as e:
             print("YT FAIL", str(e)[:500])
           def get_public_url(fname):
-            for url, name in [("https://transfer.sh/" + fname, "transfer.sh"), ("https://0x0.st", "0x0.st")]:
-              try:
-                if "transfer" in name:
-                  r = requests.post(url, data=open(fname,'rb').read(), timeout=120)
-                else:
-                  r = requests.post(url, files={'file': open(fname,'rb')}, timeout=120)
-                u = r.text.strip()
-                print(name, "URL:", u[:100])
-                if u.startswith("http"): return u
-              except Exception as e:
-                print(name, "FAIL", str(e)[:200])
+            try:
+              r = requests.post("https://catbox.moe/user/api.php", data={"reqtype": "fileupload"}, files={"fileToUpload": open(fname,'rb')}, timeout=120)
+              u = r.text.strip()
+              print("CATBOX URL:", u[:120])
+              if u.startswith("http"): return u
+            except Exception as e:
+              print("CATBOX FAIL", str(e)[:200])
+            try:
+              r = requests.post("https://tmpfiles.org/api/v1/upload", files={"file": open(fname,'rb')}, timeout=120)
+              j = r.json()
+              u = j.get('data', {}).get('url','')
+              print("TMPFILES URL:", u[:120])
+              if u.startswith("http"):
+                return u.replace("tmpfiles.org/", "tmpfiles.org/dl/")
+            except Exception as e:
+              print("TMPFILES FAIL", str(e)[:200])
+            try:
+              r = requests.post("https://file.io", files={"file": open(fname,'rb')}, timeout=120)
+              j = r.json()
+              u = j.get('link','')
+              print("FILEIO URL:", u[:120])
+              if u.startswith("http"): return u
+            except Exception as e:
+              print("FILEIO FAIL", str(e)[:200])
             return ""
-          # IG - REAL
           try:
             ig_id = os.environ.get('IG_ID',''); ig_token = os.environ.get('IG_TOKEN','')
             if ig_id and ig_token and os.path.exists('video_common.mp4'):
               pub = get_public_url('video_common.mp4')
-              print("IG PUBLIC:", pub[:100])
+              print("IG PUBLIC:", pub[:120])
               if pub:
                 c = requests.post(f"https://graph.facebook.com/v18.0/{ig_id}/media", data={"media_type": "REELS", "video_url": pub, "caption": caption, "access_token": ig_token}, timeout=60)
                 print("IG CONTAINER:", c.text[:500])
@@ -386,12 +397,11 @@ jobs:
               print("IG SKIP - no id/token/video")
           except Exception as e:
             print("IG FAIL", str(e)[:500])
-          # FB - REAL
           try:
             fb_id = os.environ.get('FB_ID',''); fb_token = os.environ.get('FB_TOKEN','')
             if fb_id and fb_token and os.path.exists('video_fb.mp4'):
               pub = get_public_url('video_fb.mp4')
-              print("FB PUBLIC:", pub[:100])
+              print("FB PUBLIC:", pub[:120])
               if pub:
                 s = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"video_url": pub, "description": caption, "access_token": fb_token}, timeout=120)
                 print("FB PUBLISH:", s.text[:800])
