@@ -377,11 +377,11 @@ jobs:
                 print("IG CONTAINER:", c.text[:500])
                 cid = c.json().get('id')
                 if cid:
-                  for i in range(12):
+                  for i in range(30):
                     s = requests.get(f"https://graph.facebook.com/v18.0/{cid}?fields=status_code&access_token={ig_token}", timeout=30)
                     print("IG STATUS:", s.text[:200])
                     if 'FINISHED' in s.text: break
-                    time.sleep(10)
+                    time.sleep(15)
                   p = requests.post(f"https://graph.facebook.com/v18.0/{ig_id}/media_publish", data={"creation_id": cid, "access_token": ig_token}, timeout=60)
                   print("IG PUBLISH:", p.text[:500])
             else:
@@ -391,11 +391,24 @@ jobs:
           try:
             fb_id = os.environ.get('FB_ID',''); fb_token = os.environ.get('FB_TOKEN','')
             if fb_id and fb_token and os.path.exists('video_fb.mp4'):
-              pub = get_public_url('video_fb.mp4')
-              print("FB PUBLIC:", pub[:120])
-              if pub:
-                s = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"video_url": pub, "description": caption, "access_token": fb_token}, timeout=120)
-                print("FB PUBLISH:", s.text[:800])
+              try:
+                import os as _os
+                fsize = _os.path.getsize('video_fb.mp4')
+                s = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"upload_phase": "start", "access_token": fb_token}, timeout=60)
+                print("FB START:", s.text[:500])
+                sj = s.json()
+                vid = sj.get('video_id'); upurl = sj.get('upload_url')
+                if vid and upurl:
+                  with open('video_fb.mp4','rb') as fh:
+                    data = fh.read()
+                  u = requests.post(upurl, data=data, headers={"Content-Type": "application/octet-stream", "Offset": "0", "file_size": str(fsize)}, timeout=180)
+                  print("FB UPLOAD:", u.text[:500])
+                  f = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED", "description": caption, "access_token": fb_token}, timeout=60)
+                  print("FB PUBLISH:", f.text[:800])
+                else:
+                  print("FB START FAIL - no video_id/upload_url")
+              except Exception as e2:
+                print("FB 2-PHASE FAIL", str(e2)[:500])
             else:
               print("FB SKIP - no id/token/video")
           except Exception as e:
