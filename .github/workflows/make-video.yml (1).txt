@@ -1,0 +1,466 @@
+name: Make Video
+on:
+  workflow_dispatch:
+    inputs:
+      image_url: { description: "Image URL", required: true, type: string }
+      images: { description: "All Images", required: false, type: string }
+      features: { description: "Features", required: false, type: string }
+      title: { description: "Title", required: true, type: string }
+      asin: { description: "ASIN", required: true, type: string }
+      niche: { description: "Niche", required: true, type: string }
+      niche_hook: { description: "Niche Hook", required: false, type: string }
+      caption: { description: "Caption", required: true, type: string }
+      ig_id: { description: "IG ID", required: false, type: string }
+      ig_token: { description: "IG Token", required: false, type: string }
+      fb_id: { description: "FB Page ID", required: false, type: string }
+      fb_token: { description: "FB Page Token", required: false, type: string }
+      price: { description: "Price Text", required: false, type: string }
+      premium: { description: "Premium Video", required: false, type: string, default: "true" }
+      video_quality: { description: "Video Quality", required: false, type: string, default: "1080x1920" }
+      video_style: { description: "Video Style", required: false, type: string, default: "premium_international" }
+      language: { description: "Language", required: false, type: string, default: "english" }
+jobs:
+  make:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install ffmpeg + Python Lib
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg fonts-dejavu-core espeak-ng > /dev/null
+          pip install -q google-api-python-client google-auth-oauthlib google-auth-httplib2 requests gTTS Pillow
+      - name: Download 6 Images
+        run: |
+          ASIN="${{ inputs.asin }}"
+          IMG_URL="${{ inputs.image_url }}"
+          IMGS="${{ inputs.images }}"
+          rm -f product_*.jpg proc_*.jpg amz.html jina.txt
+          i=1
+          echo "$IMGS" | tr ',' '\n' > /tmp/list.txt
+          echo "$IMG_URL" >> /tmp/list.txt
+          for URL in $(cat /tmp/list.txt | head -n 6); do
+            if [ -n "$URL" ] && [ "$URL" != "null" ]; then
+              curl -sL -A "Mozilla/5.0" "$URL" -o product_$i.jpg || true
+              SZ=$(stat -c%s product_$i.jpg 2>/dev/null || echo 0)
+              if [ "$SZ" -lt 5000 ]; then rm -f product_$i.jpg; else i=$((i+1)); fi
+            fi
+          done
+          if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 4 ]; then
+            curl -sL -A "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" "https://www.amazon.com/dp/$ASIN" -o amz.html || true
+            python3 - << 'PYIMG'
+          import re
+          try:
+            t=open('amz.html',errors='ignore').read()
+            all_imgs = re.findall(r'https://m\.media-amazon\.com/images/I/[A-Za-z0-9._\-+%]+?\.jpg', t)
+            seen=set(); out=[]
+            for u in all_imgs:
+              if 'play-icon' in u or '_SS' in u: continue
+              big = re.sub(r'\._[A-Z]{2}\d+_', '.', u)
+              big = re.sub(r'\._[A-Z]{2}\d+\.', '.', big)
+              if big not in seen:
+                seen.add(big); out.append(big)
+            open('/tmp/gallery.txt','w').write("\n".join(out[:6]))
+          except Exception as e:
+            print("GALLERY FAIL", e)
+          PYIMG
+            j=1
+            while [ $j -le 6 ]; do
+              if [ ! -s product_$j.jpg ]; then
+                GURL=$(sed -n "${j}p" /tmp/gallery.txt 2>/dev/null || echo "")
+                if [ -n "$GURL" ]; then curl -sL -A "Mozilla/5.0" "$GURL" -o product_$j.jpg || true; fi
+              fi
+              j=$((j+1))
+            done
+          fi
+          if [ $(ls product_*.jpg 2>/dev/null | wc -l) -lt 1 ]; then
+            echo "NO IMAGE - MAKE STAGE PLACEHOLDER"
+            python3 - << 'PYHOLD'
+          from PIL import Image, ImageDraw, ImageFont
+          im = Image.new("RGB", (1080, 1080), (255, 255, 255))
+          d = ImageDraw.Draw(im)
+          try: f = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 48)
+          except: f = ImageFont.load_default()
+          d.text((540, 540), "PREMIUM PRODUCT", font=f, fill=(0,0,0), anchor="ma")
+          im.save("product_1.jpg", quality=95)
+          print("PLACEHOLDER OK")
+          PYHOLD
+          fi
+          cp product_1.jpg product.jpg 2>/dev/null || true
+          echo "TOTAL IMAGES: $(ls product_*.jpg 2>/dev/null | wc -l)"
+      - name: Fetch Trending
+        run: |
+          curl -sL "https://itunes.apple.com/us/rss/topsongs/limit=10/json" -o trending.json || echo "{}" > trending.json
+          python3 - << 'PYTREND'
+          import json, random
+          try:
+            d = json.load(open('trending.json'))
+            songs=[]
+            for e in d.get('feed', {}).get('entry', []):
+              name = e.get('im:name', {}).get('label','')
+              artist = e.get('im:artist', {}).get('label','')
+              if name: songs.append(f"{name} - {artist}")
+            pick = random.choice(songs) if songs else "Trending Song"
+          except:
+            pick = "Trending Song"
+          lines = [f"Trending now {pick} and this product is also trending", "Today's trending product everyone is searching for", "This product is trending right now check it first"]
+          line = random.choice(lines)
+          open('trending_line.txt','w').write(line[:90])
+          PYTREND
+          cat trending_line.txt || echo "Trending Product Check Now" > trending_line.txt
+      - name: Make Voice LOUD + Music LOW + Premium International - FINAL
+        env:
+          TITLE: ${{ inputs.title }}
+          PRICE: ${{ inputs.price }}
+          FEATURES: ${{ inputs.features }}
+          NICHE_HOOK: ${{ inputs.niche_hook }}
+        run: |
+          TITLE_SHORT=$(echo "$TITLE" | cut -c1-60)
+          echo "$TITLE_SHORT" > title.txt
+          echo "$PRICE" > price.txt
+          cat trending_line.txt > hook.txt
+          [ ! -s hook.txt ] && echo "Amazing Deal At This Price? Check This" > hook.txt
+          echo "Follow Now - Click The Link To Buy" > cta.txt
+          echo "$FEATURES" | tr '|' '\n' | head -n 3 > features.txt
+          cat > music_list.txt << 'EOF'
+          https://incompetech.com/music/royalty-free/mp3-royaltyfree/Upbeat%20Forever.mp3
+          https://incompetech.com/music/royalty-free/mp3-royaltyfree/Happy%20Boy%20Theme.mp3
+          https://incompetech.com/music/royalty-free/mp3-royaltyfree/Carefree.mp3
+          EOF
+          for NAME in fb yt common; do
+            PICKED=$(shuf -n 1 music_list.txt 2>/dev/null || echo "")
+            rm -f music_${NAME}.mp3
+            if [ -n "$PICKED" ]; then curl -sL --max-time 25 -A "Mozilla/5.0" "$PICKED" -o music_${NAME}.mp3 || true; fi
+            SZ=$(stat -c%s music_${NAME}.mp3 2>/dev/null || echo 0)
+            if [ ! -s music_${NAME}.mp3 ] || [ "$SZ" -lt 5000 ]; then
+              ffmpeg -y -f lavfi -i "sine=frequency=440:duration=15" -filter_complex "[0:a]volume=0.08[aout]" -map "[aout]" -c:a libmp3lame -q:a 4 music_${NAME}.mp3 2>/dev/null || true
+            fi
+          done
+          python3 - << 'PYVOICE'
+          import os, re, subprocess, unicodedata
+          def clean(s):
+            s = unicodedata.normalize('NFKD', s).encode('ascii','ignore').decode('ascii')
+            s = re.sub(r'[^A-Za-z0-9 ,.\-]', ' ', s)
+            s = re.sub(r'\s+', ' ', s).strip()
+            return s
+          title_raw = os.environ.get('TITLE','').strip()
+          price = os.environ.get('PRICE','').strip()
+          feats_raw = os.environ.get('FEATURES','').strip()
+          niche_hook = clean(os.environ.get('NICHE_HOOK','').strip())[:80]
+          try:
+            trending = clean(open('trending_line.txt').read().strip())[:80]
+          except:
+            trending = ""
+          title = clean(title_raw)[:90]
+          pm = re.search(r'([\d,]+)', price)
+          price_num = pm.group(1) if pm else ""
+          feats = [clean(f)[:70] for f in feats_raw.split('|') if clean(f).strip()]
+          feat_text = ". ".join(feats[:2])
+          if not title: title = "Amazing Product"
+          script = ""
+          if trending: script += f"{trending}. "
+          if niche_hook: script += f"{niche_hook}. "
+          script += f"{title}. "
+          if price_num: script += f"Price only {price_num} dollars. "
+          if feat_text: script += f"{feat_text}. "
+          else: script += "Best quality. Best price. "
+          script += "Link is in bio. Follow now."
+          script = clean(script)
+          print("VOICE SCRIPT:", script)
+          made = False
+          try:
+            subprocess.run(["espeak-ng", "-v", "en", "-s", "130", "-a", "200", "-w", "voice.wav", script], timeout=25)
+            subprocess.run(["ffmpeg","-y","-i","voice.wav","-af","volume=3.5,loudnorm=I=-12:TP=-1:LRA=8","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
+            if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 8000:
+              print("VOICE OK ESPEAK LOUD - SIZE", os.path.getsize('voice.mp3'))
+              made = True
+          except Exception as e:
+            print("VOICE espeak FAIL:", str(e)[:200])
+          if not made:
+            try:
+              from gtts import gTTS
+              gTTS(script, lang='en', slow=False).save('voice_raw.mp3')
+              subprocess.run(["ffmpeg","-y","-i","voice_raw.mp3","-af","volume=3.5","-c:a","libmp3lame","voice.mp3"], timeout=25, capture_output=True)
+              if os.path.exists('voice.mp3') and os.path.getsize('voice.mp3') > 8000:
+                print("VOICE OK GTTS LOUD - SIZE", os.path.getsize('voice.mp3'))
+                made = True
+            except Exception as e:
+              print("VOICE gTTS FAIL:", str(e)[:200])
+          if not made:
+            print("VOICE ALL FAIL - NO VOICE FILE")
+            open('voice.mp3','wb').write(b'')
+          PYVOICE
+          ls -lh voice.mp3 music_*.mp3 || true
+          python3 - << 'PYEDIT'
+          import os
+          from PIL import Image, ImageDraw, ImageFont
+          def load_font(size, bold=False):
+            for p in ["/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf" if bold else "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]:
+              try: return ImageFont.truetype(p, size)
+              except: pass
+            return ImageFont.load_default()
+          try: hook = open('hook.txt').read().strip()[:55]
+          except: hook = "Amazing Deal At This Price? Check This"
+          try: title = open('title.txt').read().strip()[:55]
+          except: title = "Amazing Product"
+          try: price = open('price.txt').read().strip()[:30]
+          except: price = ""
+          try: feats = [l.strip()[:55] for l in open('features.txt').read().splitlines() if l.strip()][:2]
+          except: feats = []
+          try: cta = open('cta.txt').read().strip()[:50]
+          except: cta = "Follow Now - Click The Link To Buy"
+          GOLD = (212, 175, 55)
+          BLACK = (0, 0, 0)
+          for idx in range(1, 7):
+            src = f"product_{idx}.jpg"
+            if not os.path.exists(src): src = "product_1.jpg"
+            if not os.path.exists(src): src = "product.jpg"
+            try:
+              im = Image.open(src).convert("RGB")
+              bg = Image.new("RGB", (1080, 1920), (255, 255, 255))
+              d = ImageDraw.Draw(bg)
+              d.rectangle([0, 1400, 1080, 1410], fill=GOLD)
+              if idx == 1:
+                pw = 700; ph = 700; px = 190; py = 480
+              elif idx == 2:
+                pw = 880; ph = 880; px = 100; py = 380
+              else:
+                pw = 920; ph = 920; px = 80; py = 360
+              w,h = im.size
+              nw, nh = int(w*0.92), int(h*0.92)
+              left = (w-nw)//2; top = (h-nh)//2
+              im2 = im.crop((left, top, left+nw, top+nh))
+              im2 = im2.resize((pw, ph))
+              frame = Image.new("RGB", (pw+16, ph+16), GOLD)
+              frame.paste(im2, (8, 8))
+              bg.paste(frame, (px-8, py-8))
+              d = ImageDraw.Draw(bg)
+              f_big = load_font(42, True); f_mid = load_font(34, True); f_small = load_font(28, False); f_price = load_font(64, True); f_hook = load_font(38, True)
+              d.rectangle([0,0,1080,110], fill=(0,0,0))
+              d.rectangle([0,1810,1080,1920], fill=(0,0,0))
+              d.rectangle([0,110,1080,115], fill=GOLD)
+              d.rectangle([0,1805,1080,1810], fill=GOLD)
+              if idx == 1:
+                d.text((540, 180), "PREMIUM  -  WORLDWIDE  -  BEST DEAL", font=f_small, fill=GOLD, anchor="ma")
+                d.text((540, 240), hook, font=f_hook, fill=(0,0,0), anchor="ma")
+                d.text((540, 300), title, font=f_mid, fill=BLACK, anchor="ma")
+                d.text((540, 1650), "WATCH TILL END", font=f_mid, fill=GOLD, anchor="ma")
+              elif idx == 2:
+                d.text((540, 180), "PRODUCT DETAILS", font=f_big, fill=(0,0,0), anchor="ma")
+                y = 1520
+                for f in feats:
+                  d.text((540, y), "  " + f, font=f_small, fill=BLACK, anchor="ma")
+                  y += 55
+              elif idx == 3:
+                d.text((540, 180), "PRICE REVEAL", font=f_mid, fill=(0,0,0), anchor="ma")
+                d.text((540, 1520), price, font=f_price, fill=(180, 140, 0), anchor="ma")
+                d.text((540, 1620), "LIMITED OFFER", font=f_small, fill=BLACK, anchor="ma")
+              elif idx == 4:
+                d.rectangle([220, 1520, 860, 1630], fill=GOLD)
+                d.text((540, 1550), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
+                d.text((540, 1680), cta, font=f_mid, fill=BLACK, anchor="ma")
+              elif idx == 5:
+                d.text((540, 180), title, font=f_mid, fill=BLACK, anchor="ma")
+                d.text((540, 1520), price, font=f_price, fill=(180, 140, 0), anchor="ma")
+              elif idx == 6:
+                d.rectangle([220, 1520, 860, 1630], fill=GOLD)
+                d.text((540, 1550), "SHOP NOW  >", font=f_big, fill=(0,0,0), anchor="ma")
+                d.text((540, 1680), "Link in Bio / Caption", font=f_mid, fill=BLACK, anchor="ma")
+              bg.save(f"proc_{idx}.jpg", quality=95)
+              print(f"PREMIUM PROC OK {idx}")
+            except Exception as e:
+              print(f"PROC FAIL {idx} {e}")
+              try:
+                from shutil import copyfile
+                copyfile(src, f"proc_{idx}.jpg")
+              except: pass
+          PYEDIT
+          IMG1="proc_1.jpg"; IMG2="proc_2.jpg"; IMG3="proc_3.jpg"; IMG4="proc_4.jpg"; IMG5="proc_5.jpg"; IMG6="proc_6.jpg"
+          [ ! -s "$IMG2" ] && IMG2="$IMG1"
+          [ ! -s "$IMG3" ] && IMG3="$IMG1"
+          [ ! -s "$IMG4" ] && IMG4="$IMG2"
+          [ ! -s "$IMG5" ] && IMG5="$IMG3"
+          [ ! -s "$IMG6" ] && IMG6="$IMG1"
+          [ ! -s "$IMG1" ] && IMG1="product.jpg"
+          for NAME in fb yt common; do
+            MUS="music_${NAME}.mp3"
+            VSZ=$(stat -c%s voice.mp3 2>/dev/null || echo 0)
+            if [ -s voice.mp3 ] && [ "$VSZ" -gt 8000 ]; then
+              ffmpeg -y -i "$MUS" -i voice.mp3 -filter_complex "[0:a]volume=0.08,atrim=0:15[m];[1:a]volume=3.5,atrim=0:15,apad=whole_dur=15[v];[m][v]amix=inputs=2:duration=first:dropout_transition=0:weights='0.15 1.0',volume=1.8[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp voice.mp3 final_${NAME}.mp3
+            else
+              ffmpeg -y -i "$MUS" -filter_complex "[0:a]volume=0.35[aout]" -map "[aout]" -c:a aac -b:a 192k final_${NAME}.mp3 2>/dev/null || cp "$MUS" final_${NAME}.mp3
+            fi
+            if [ ! -s final_${NAME}.mp3 ] || [ $(stat -c%s final_${NAME}.mp3) -lt 5000 ]; then cp "$MUS" final_${NAME}.mp3; fi
+            ffmpeg -y -loop 1 -t 2.5 -i "$IMG1" -loop 1 -t 2.5 -i "$IMG2" -loop 1 -t 2.5 -i "$IMG3" -loop 1 -t 2.5 -i "$IMG4" -loop 1 -t 2.5 -i "$IMG5" -loop 1 -t 2.5 -i "$IMG6" -i "final_${NAME}.mp3" -filter_complex "[0:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v0];[1:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v1];[2:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v2];[3:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v3];[4:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v4];[5:v]scale=1080:1920:force_original_aspect_ratio=decrease,pad=1080:1920:(ow-iw)/2:(oh-ih)/2:color=white[v5];[v0][v1][v2][v3][v4][v5]concat=n=6:v=1:a=0,format=yuv420p[v];[6:a]volume=2.0,atrim=0:15[aout]" -map "[v]" -map "[aout]" -c:v libx264 -crf 17 -preset veryfast -pix_fmt yuv420p -c:a aac -b:a 192k -shortest video_${NAME}.mp4
+          done
+          ls -lh video_*.mp4
+          cp video_fb.mp4 video.mp4
+          ls -lh video.mp4
+      - name: Upload YT Shorts + Insta Reels + FB Reels - CATBOX FIX
+        env:
+          YT_CLIENT_ID: ${{ secrets.YT_CLIENT_ID }}
+          YT_CLIENT_SECRET: ${{ secrets.YT_CLIENT_SECRET }}
+          YT_REFRESH_JSON: ${{ secrets.YT_REFRESH_JSON }}
+          YT_REFRESH_TOKEN: ${{ secrets.YT_REFRESH_TOKEN }}
+          YT_AIVENDORA: ${{ secrets.YT_AIVENDORA }}
+          YT_TRENDMIND: ${{ secrets.YT_TRENDMIND }}
+          YT_NICHEPILOT: ${{ secrets.YT_NICHEPILOT }}
+          YT_ADBRAINX: ${{ secrets.YT_ADBRAINX }}
+          YT_SMARTSHIPLY: ${{ secrets.YT_SMARTSHIPLY }}
+          YT_CARTFLOW: ${{ secrets.YT_CARTFLOW }}
+          YT_GLOBALDROP: ${{ secrets.YT_GLOBALDROP }}
+          IG_ID: ${{ inputs.ig_id }}
+          IG_TOKEN: ${{ inputs.ig_token }}
+          FB_ID: ${{ inputs.fb_id }}
+          FB_TOKEN: ${{ inputs.fb_token }}
+          TITLE: ${{ inputs.title }}
+          CAPTION: ${{ inputs.caption }}
+          NICHE: ${{ inputs.niche }}
+        run: |
+          python3 - << 'PYUP'
+          import os, json, time, requests
+          title = os.environ.get('TITLE','Amazing Product')[:90]
+          caption = os.environ.get('CAPTION','')[:800]
+          niche = os.environ.get('NICHE','aivendora').lower()
+          print("NICHE:", niche)
+          print("IG_ID LEN:", len(os.environ.get('IG_ID','')), "FB_ID LEN:", len(os.environ.get('FB_ID','')))
+          print("IG_TOKEN LEN:", len(os.environ.get('IG_TOKEN','')), "FB_TOKEN LEN:", len(os.environ.get('FB_TOKEN','')))
+          try:
+            from googleapiclient.discovery import build
+            from googleapiclient.http import MediaFileUpload
+            from google.oauth2.credentials import Credentials
+            refresh_token = os.environ.get('YT_' + niche.upper(), '')
+            if not refresh_token:
+              try:
+                m = json.loads(os.environ.get('YT_REFRESH_JSON','{}'))
+                refresh_token = m.get(niche) or m.get(niche.upper()) or m.get(niche.lower()) or ''
+              except: refresh_token = ''
+            if not refresh_token:
+              refresh_token = os.environ.get('YT_REFRESH_TOKEN','')
+            print("YT TOKEN FOUND:", "YES" if refresh_token else "NO")
+            if refresh_token and os.path.exists('video_yt.mp4'):
+              creds = Credentials(None, refresh_token=refresh_token, token_uri="https://oauth2.googleapis.com/token", client_id=os.environ.get('YT_CLIENT_ID'), client_secret=os.environ.get('YT_CLIENT_SECRET'))
+              yt = build('youtube','v3', credentials=creds)
+              body = {"snippet": {"title": title, "description": caption, "tags": ["amazonfinds","deals", niche], "categoryId": "22"}, "status": {"privacyStatus": "public", "selfDeclaredMadeForKids": False}}
+              req = yt.videos().insert(part="snippet,status", body=body, media_body=MediaFileUpload('video_yt.mp4', chunksize=-1, resumable=True))
+              resp = req.execute()
+              print("YT OK", resp.get('id'))
+            else:
+              print("YT SKIP - token or video missing")
+          except Exception as e:
+            print("YT FAIL", str(e)[:500])
+          def get_all_urls(fname):
+            urls=[]
+            try:
+              r = requests.post("https://catbox.moe/user/api.php", data={"reqtype": "fileupload"}, files={"fileToUpload": open(fname,'rb')}, timeout=120)
+              u = r.text.strip()
+              print("CATBOX URL:", u[:120])
+              if u.startswith("http") and "html" not in u.lower(): urls.append(u)
+            except Exception as e: print("CATBOX FAIL", str(e)[:200])
+            try:
+              r = requests.post("https://0x0.st", files={"file": open(fname,'rb')}, timeout=120)
+              u = r.text.strip()
+              print("0x0 URL:", u[:120])
+              if u.startswith("http") and "disabled" not in u.lower(): urls.append(u)
+            except Exception as e: print("0x0 FAIL", str(e)[:200])
+            try:
+              r = requests.post("https://uguu.se/upload.php", files={"files[]": open(fname,'rb')}, timeout=120)
+              j = r.json()
+              u = j.get('files', [{}])[0].get('url','') if isinstance(j, dict) else ''
+              print("UGUU URL:", u[:120])
+              if u.startswith("http"): urls.append(u)
+            except Exception as e: print("UGUU FAIL", str(e)[:200])
+            try:
+              import random, string
+              binid = ''.join(random.choices(string.ascii_lowercase+string.digits, k=8))
+              r = requests.post(f"https://filebin.net/{binid}/{fname}", data=open(fname,'rb'), headers={"Content-Type": "application/octet-stream"}, timeout=120)
+              u = f"https://filebin.net/{binid}/{fname}"
+              print("FILEBIN URL:", u[:120])
+              if r.status_code in (200,201): urls.append(u)
+            except Exception as e: print("FILEBIN FAIL", str(e)[:200])
+            try:
+              r = requests.post("https://tmpfiles.org/api/v1/upload", files={"file": open(fname,'rb')}, timeout=120)
+              j = r.json()
+              u = j.get('data', {}).get('url','')
+              print("TMPFILES URL:", u[:120])
+              if u.startswith("http"): urls.append(u.replace("tmpfiles.org/", "tmpfiles.org/dl/"))
+            except Exception as e: print("TMPFILES FAIL", str(e)[:200])
+            try:
+              import os as _o
+              fn = _o.path.basename(fname)
+              r = requests.put(f"https://transfer.sh/{fn}", data=open(fname,'rb'), timeout=120)
+              u = r.text.strip()
+              print("TRANSFER URL:", u[:120])
+              if u.startswith("http"): urls.append(u)
+            except Exception as e: print("TRANSFER FAIL", str(e)[:200])
+            return urls
+          def ig_publish_with_retry(ig_id, ig_token, caption, fname):
+            urls = get_all_urls(fname)
+            print("IG TRY URLS:", len(urls))
+            for idx, pub in enumerate(urls):
+              try:
+                print(f"IG TRY {idx+1} URL:", pub[:120])
+                c = requests.post(f"https://graph.facebook.com/v18.0/{ig_id}/media", data={"media_type": "REELS", "video_url": pub, "caption": caption, "access_token": ig_token}, timeout=60)
+                print("IG CONTAINER:", c.text[:500])
+                cid = c.json().get('id')
+                if not cid: continue
+                finished=False
+                for i in range(30):
+                  s = requests.get(f"https://graph.facebook.com/v18.0/{cid}?fields=status_code&access_token={ig_token}", timeout=30)
+                  print("IG STATUS:", s.text[:200])
+                  if 'FINISHED' in s.text: finished=True; break
+                  if 'ERROR' in s.text: break
+                  time.sleep(15)
+                if finished:
+                  pp = requests.post(f"https://graph.facebook.com/v18.0/{ig_id}/media_publish", data={"creation_id": cid, "access_token": ig_token}, timeout=60)
+                  print("IG PUBLISH:", pp.text[:500])
+                  if '"id"' in pp.text: return True
+                else: print("IG TRY NEXT HOST")
+              except Exception as e: print("IG TRY FAIL", str(e)[:300])
+            print("IG ALL HOSTS FAIL")
+            return False
+          def fb_publish_all(fb_id, fb_token, caption, fname):
+            try:
+              urls0 = get_all_urls(fname)
+              for pub in urls0:
+                s0 = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/videos", data={"file_url": pub, "description": caption, "access_token": fb_token}, timeout=120)
+                print("FB VIDEOS FIRST:", s0.text[:500])
+                if '"id"' in s0.text: return True
+            except Exception as e: print("FB VIDEOS FIRST FAIL", str(e)[:500])
+            try:
+              import os as _os
+              fsize = _os.path.getsize(fname)
+              s = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"upload_phase": "start", "access_token": fb_token}, timeout=60)
+              print("FB START:", s.text[:500])
+              sj = s.json()
+              vid = sj.get('video_id'); upurl = sj.get('upload_url')
+              if vid and upurl:
+                with open(fname,'rb') as fh: data = fh.read()
+                u = requests.post(upurl, data=data, headers={"Authorization": f"OAuth {fb_token}", "Content-Type": "application/octet-stream", "Offset": "0", "file_size": str(fsize)}, timeout=180)
+                print("FB UPLOAD:", u.text[:500])
+                f = requests.post(f"https://graph.facebook.com/v18.0/{fb_id}/video_reels", data={"upload_phase": "finish", "video_id": vid, "video_state": "PUBLISHED", "description": caption, "access_token": fb_token}, timeout=60)
+                print("FB PUBLISH:", f.text[:800])
+                if '"id"' in f.text or '"post_id"' in f.text: return True
+            except Exception as e: print("FB 2-PHASE FAIL", str(e)[:500])
+            try:
+              with open(fname,'rb') as fh:
+                s3 = requests.post(f"https://graph-video.facebook.com/v18.0/{fb_id}/videos", data={"description": caption, "access_token": fb_token}, files={"file": fh}, timeout=180)
+              print("FB DIRECT FILE:", s3.text[:500])
+              if '"id"' in s3.text: return True
+            except Exception as e: print("FB DIRECT FAIL", str(e)[:500])
+            print("FB ALL FAIL")
+            return False
+          try:
+            ig_id = os.environ.get('IG_ID',''); ig_token = os.environ.get('IG_TOKEN','')
+            if ig_id and ig_token and os.path.exists('video_common.mp4'):
+              ig_publish_with_retry(ig_id, ig_token, caption, 'video_common.mp4')
+            else: print("IG SKIP - no id/token/video")
+          except Exception as e: print("IG FAIL", str(e)[:500])
+          try:
+            fb_id = os.environ.get('FB_ID',''); fb_token = os.environ.get('FB_TOKEN','')
+            if fb_id and fb_token and os.path.exists('video_fb.mp4'):
+              fb_publish_all(fb_id, fb_token, caption, 'video_fb.mp4')
+            else: print("FB SKIP - no id/token/video")
+          except Exception as e: print("FB FAIL", str(e)[:500])
+          PYUP
+          ls -lh video_*.mp4
